@@ -1,0 +1,355 @@
+# Copyright (c) 2026
+# MKS Plugin is released under the terms of the AGPLv3 or higher.
+
+# Tests for the upload handling in MKSOutputDevice. Cura, Uranium and PyQt6 are
+# replaced by small stand-ins, so they do not need to be installed.
+
+import importlib
+import os
+import sys
+import types
+from queue import Queue
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKAGE = "mks_plugin_under_test"
+
+STUBBED_MODULES = [
+    "UM", "UM.i18n", "UM.Application", "UM.Logger", "UM.Signal", "UM.Message", "UM.Settings",
+    "UM.Settings.InstanceContainer", "UM.Resources",
+    "cura", "cura.PrinterOutput", "cura.PrinterOutput.PrinterOutputDevice", "cura.CuraApplication",
+    "cura.PrinterOutput.NetworkedPrinterOutputDevice", "cura.PrinterOutput.Models",
+    "cura.PrinterOutput.Models.PrinterOutputModel", "cura.PrinterOutput.Models.PrintJobOutputModel",
+    "cura.PrinterOutput.GenericOutputController", "cura.Machines", "cura.Machines.ContainerTree",
+    "PyQt6", "PyQt6.QtWidgets", "PyQt6.QtNetwork", "PyQt6.QtCore",
+]
+
+
+def load_module():
+    stubs = {name: MagicMock() for name in STUBBED_MODULES}
+    stubs["UM.i18n"].i18nCatalog.return_value.i18nc.side_effect = lambda context, text: text
+    stubs["UM.Signal"].signalemitter = lambda cls: cls
+    stubs["UM.Message"].Message = MagicMock(side_effect=lambda *args, **kwargs: MagicMock())
+    stubs["cura.PrinterOutput.NetworkedPrinterOutputDevice"].NetworkedPrinterOutputDevice = type("Base", (), {})
+    stubs["PyQt6.QtWidgets"].QDialog = type("QDialog", (), {})
+    for decorator in ("pyqtSlot", "pyqtProperty"):
+        setattr(stubs["PyQt6.QtCore"], decorator, lambda *args, **kwargs: lambda func: func)
+
+    package = types.ModuleType(PACKAGE)
+    package.__path__ = [REPO_ROOT]
+    stubs[PACKAGE] = package
+    # patch.dict restores sys.modules, so other tests are not affected
+    with patch.dict(sys.modules, stubs):
+        return importlib.import_module(PACKAGE + ".MKSOutputDevice")
+
+
+class FakeTimer:
+    def __init__(self, active):
+        self.active = active
+
+    def start(self):
+        self.active = True
+
+    def stop(self):
+        self.active = False
+
+
+class Env:
+    """An output device with a fake printer, dialog and uploader."""
+
+    def __init__(self, tmp_path):
+        self.tmp_path = tmp_path
+        self.module = load_module()
+        self.metadata = {}
+        self.uploads = []
+        self.dialogs = []
+        self.dialog_replies = []
+
+        env = self
+
+        class FakeUploader(self.module.MKSUploader):
+            start_error = None
+
+            def start(self):
+                if FakeUploader.start_error:
+                    raise FakeUploader.start_error
+                self.cancelled = False
+                env.uploads.append(self)
+
+            def cancel(self):
+                self.cancelled = True
+
+            def finish(self, result="ok"):
+                self._on_finished(result, 200, "")
+
+        self.uploader_class = self.module.MKSUploader = FakeUploader
+
+        stack = MagicMock()
+        stack.getMetaData.return_value = self.metadata
+        stack.getMetaDataEntry.side_effect = self.metadata.get
+        self.app = MagicMock()
+        self.app.getVersion.return_value = "5.14.0"
+        self.app.getGlobalContainerStack.return_value = stack
+        self.app.getMultiBuildPlateModel.return_value.activeBuildPlate = 0
+        self.scene = self.app.getController.return_value.getScene.return_value
+        self.module.Application.getInstance.return_value = self.app
+        self.module.CuraApplication.getInstance.return_value = self.app
+        # Every look at the clock is a second later, so processEvents() always runs
+        clock = iter(range(10 ** 9))
+        self.module.time = MagicMock(time=lambda: next(clock))
+
+        device = self.device = object.__new__(self.module.MKSOutputDevice)
+        device.init_translations()
+        device._application = self.app
+        device._address = "127.0.0.1"
+        device._port = 8080
+        device._socket = MagicMock()
+        device._connection_state = None
+        device._key = "mks:127.0.0.1"
+        device._sdFileList = False
+        device._command_queue = Queue()
+        device._update_timer = FakeTimer(active=True)
+        device._preheat_timer = FakeTimer(active=False)
+        device._isPrinting = device._isPause = device._isSending = device._ischanging = False
+        device._gcode = None
+        device._uploadpath = ""
+        device.sdFiles = []
+        device._uploader = None
+        device._upload_generation = 0
+        device._last_file_name = None
+        device._progress_message = device._error_message = device._exception_message = None
+        device.writeStarted = MagicMock()
+        device.setInformation = MagicMock()
+        device.isSocketInConnectedState = lambda: True
+        device.show_dialog = self._show_dialog
+
+    def _show_dialog(self, filename, label, title):
+        self.dialogs.append(filename)
+        return self.dialog_replies.pop(0)
+
+    def print_job(self, name, gcode="G28\n"):
+        """"Print over ..." button"""
+        self.app.getPrintInformation.return_value.jobName = name
+        self.scene.gcode_dict = {0: [";SETTING_3 {}\n", gcode]}
+        self.device.requestWrite(None)
+
+    def upload_file(self, name):
+        """"Upload file" button on the monitor page"""
+        path = self.tmp_path / (name + ".gcode")
+        path.write_bytes(b"G28\n")
+        self.module.QFileDialog.getOpenFileName.return_value = (path.as_posix(), "")
+        self.device.selectFileToUplload()
+
+    def on_process_events(self, callback):
+        """Runs the callback once, while the G-code is being prepared"""
+        callbacks = [callback]
+        self.module.QCoreApplication.processEvents.side_effect = lambda: callbacks and callbacks.pop()()
+
+    def names(self):
+        return [upload._filename for upload in self.uploads]
+
+    def commands(self):
+        return [command.strip() for command in self.device._command_queue.queue]
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Env(tmp_path)
+
+
+@pytest.fixture(params=["print_job", "upload_file"])
+def send(request, env):
+    """Both ways to send a file must behave the same"""
+    return getattr(env, request.param)
+
+
+AUTO_PRINT = "mks_print_autostart"
+MAX_LEN = "mks_max_filename_len"
+
+
+# -- 1. existing files must not be overwritten --------------------------------
+
+def test_sanitized_name_is_renamed_when_it_exists(env, send):
+    env.metadata[env.module.Constants.AUTO_FILE_RENAMING] = "true"
+    env.device.sdFiles = ["my_part.gcode"]
+    send("my part")
+    assert env.names() == ["my_part1.gcode"]
+
+
+def test_user_is_asked_when_sanitized_name_exists(env, send):
+    env.device.sdFiles = ["my_part.gcode"]
+    env.dialog_replies = ["other part.gcode"]
+    send("my part")
+    assert env.dialogs == ["my_part.gcode"]
+    assert env.names() == ["other_part.gcode"]
+
+
+def test_name_typed_in_the_dialog_is_checked_again(env, send):
+    env.device.sdFiles = ["a.gcode", "my_part.gcode"]
+    env.dialog_replies = ["my part.gcode", "b.gcode"]
+    send("a")
+    assert env.dialogs == ["a.gcode", "my_part.gcode"]
+    assert env.names() == ["b.gcode"]
+
+
+def test_uploaded_name_is_known_before_the_printer_sends_a_new_list(env, send):
+    env.metadata[env.module.Constants.AUTO_FILE_RENAMING] = "true"
+    send("模型")
+    env.uploads[0].finish()
+    env.device.sdFilesChanged.emit.assert_called_once_with()
+    send("零件")
+    assert env.names() == ["cura_file.gcode", "cura_file1.gcode"]
+
+
+def test_failed_upload_is_not_added_to_the_file_list(env):
+    env.print_job("part")
+    env.uploads[0].finish("failed")
+    assert env.device.sdFiles == []
+
+
+def test_cyrillic_is_transliterated(env, send):
+    send("Деталь")
+    assert env.names() == ["Detal.gcode"]
+
+
+def test_closing_the_rename_dialog_sends_nothing(env, send):
+    env.device.sdFiles = ["part.gcode"]
+    env.dialog_replies = [""]
+    send("part")
+    assert env.uploads == []
+    assert env.device._update_timer.active
+
+
+@pytest.mark.parametrize("limit", ["0", "5", "6", "7", "9"])
+def test_very_small_name_limit_does_not_loop(env, limit):
+    env.metadata.update({env.module.Constants.AUTO_FILE_RENAMING: "true", MAX_LEN: limit})
+    env.device.sdFiles = ["cura.gcode", "cura_file.gcode"]
+    env.print_job("模型")
+    assert len(env.names()) == 1
+    assert env.names()[0] not in env.device.sdFiles
+
+
+def test_name_limit_is_respected(env, send):
+    env.metadata.update({env.module.Constants.AUTO_FILE_RENAMING: "true", MAX_LEN: "12"})
+    send("my part long name")
+    assert env.names() == ["my_par.gcode"]
+
+
+# -- 2. no upload may keep running without its progress window ----------------
+
+def test_failure_reported_by_the_printer_stops_the_upload(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.device.read_line("Upload failed")
+    assert env.uploads[0].cancelled
+    env.uploads[0].finish()  # late answer
+    assert env.commands() == []
+    send("b")
+    assert env.names() == ["a.gcode", "b.gcode"]
+
+
+def test_disconnect_stops_the_upload(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.device.disconnect()
+    assert env.uploads[0].cancelled
+    env.uploads[0].finish()  # must not wake up the removed printer
+    assert not env.device._update_timer.active
+    assert env.commands() == []
+
+
+def test_cancel_button_stops_the_upload(env, send):
+    send("a")
+    env.device._cancelSendGcode(None, None)
+    assert env.uploads[0].cancelled
+    assert env.device._progress_message is None
+    assert env.device._update_timer.active
+
+
+def test_late_answer_of_a_cancelled_upload_does_not_affect_the_next_one(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.device._cancelSendGcode(None, None)
+    send("b")
+    env.uploads[0].finish()
+    assert env.commands() == []
+    assert env.device._uploader is env.uploads[1]
+    assert env.device._progress_message is not None
+
+
+@pytest.mark.parametrize("error", [RuntimeError("can't start new thread"), OSError("no network")])
+def test_upload_that_cannot_start_does_not_block_the_next_one(env, send, error):
+    env.uploader_class.start_error = error
+    send("a")
+    env.uploader_class.start_error = None
+    send("b")
+    assert env.names() == ["b.gcode"]
+
+
+# -- 3. a refused upload must not change the running one ----------------------
+
+@pytest.mark.parametrize("window_visible", [True, False])
+def test_second_upload_is_refused_and_changes_nothing(env, send, window_visible):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    if not window_visible:
+        env.device._progress_message = None
+    progress_message = env.device._progress_message
+    send("b")
+    assert env.names() == ["a.gcode"]
+    assert not env.device._update_timer.active
+    assert env.device._progress_message is progress_message
+    env.uploads[0].finish()
+    assert env.commands() == ["M20", "M23 a.gcode", "M24"]
+
+
+# -- 5. cancelling while the file is still being prepared ---------------------
+
+def test_cancel_while_preparing_sends_nothing(env):
+    env.on_process_events(lambda: env.device._cancelSendGcode(None, None))
+    env.print_job("a")
+    assert env.uploads == []
+    assert env.device._update_timer.active
+
+
+def test_disconnect_while_preparing_sends_nothing(env):
+    env.on_process_events(env.device.disconnect)
+    env.print_job("a")
+    assert env.uploads == []
+    assert not env.device._update_timer.active
+
+
+def test_new_upload_after_cancel_while_preparing(env):
+    def cancel_and_print_again():
+        env.device._cancelSendGcode(None, None)
+        env.print_job("b")
+
+    env.on_process_events(cancel_and_print_again)
+    env.print_job("a")
+    assert env.names() == ["b.gcode"]
+    assert not env.uploads[0].cancelled
+    assert env.device._error_message is None
+
+
+def test_second_print_while_preparing_is_refused(env):
+    env.on_process_events(lambda: env.print_job("b"))
+    env.print_job("a")
+    assert env.names() == ["a.gcode"]
+    assert not env.device._update_timer.active
+
+
+# -- status updates continue when nothing is sent -----------------------------
+
+def test_status_updates_continue_without_gcode(env):
+    env.scene.gcode_dict = {}
+    env.device.requestWrite(None)
+    assert env.device._update_timer.active
+
+
+def test_status_updates_continue_when_printer_is_busy(env):
+    env.device._isPrinting = True
+    env.print_job("a")
+    assert env.uploads == []
+    assert env.device._update_timer.active
