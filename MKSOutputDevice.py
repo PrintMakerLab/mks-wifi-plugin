@@ -363,7 +363,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _drop_waiting_commands(self) -> None:
         """The next connection may come much later. An old M23 and M24 would start a print then."""
-        if self._take_print_start():
+        if self._discard_print_start(self._take_print_start()):
             self._show_separate_message("print_connection_closed")
         if self._drop_print_commands():
             self._ischanging = False  # a waiting resume command, the print is still paused
@@ -761,6 +761,13 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._command_queue.put(command)
         return start
 
+    def _discard_print_start(self, commands: list[str]) -> bool:
+        """Call this when commands from _take_print_start() are not sent. Returns True if there
+        were any. The M24 can be a click on Resume, and the printer stays paused without it."""
+        if any(self._is_command(command, "M24") for command in commands):
+            self._ischanging = False
+        return bool(commands)
+
     def _is_print_check_expired(self) -> bool:
         return (self._print_check_started_at is not None
                 and time.monotonic() - self._print_check_started_at >= PRINT_CHECK_TIMEOUT)
@@ -773,7 +780,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._print_allowed = not self.isBusy()
         if self.isBusy():
             self._print_check_started_at = None
-            if self._take_print_start():
+            if self._discard_print_start(self._take_print_start()):
                 Logger.log("w", "The printer is busy, dropped the waiting print command")
                 self._show_separate_message("print_printer_busy")
 
@@ -900,10 +907,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             return
         if self.isSocketInConnectedState():
             if isinstance(cmd, str) and self._is_command(cmd, *STOP_COMMANDS):
-                self._take_print_start()  # stop must not be followed by a start
+                # stop must not be followed by a start
+                self._discard_print_start(self._take_print_start())
             if isinstance(cmd, str) and self._is_command(cmd, *SELECT_FILE_COMMANDS):
                 # Only the last chosen file is started, and only after a new status answer
-                self._take_print_start()
+                self._discard_print_start(self._take_print_start())
                 self._print_check_started_at = None
                 self._print_allowed = False
             if isinstance(cmd, str):
@@ -1192,6 +1200,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             Logger.log("w", "The printer did not report idle, dropped the waiting print command")
             self._print_check_started_at = None
             self._show_separate_message("print_printer_not_ready")
+            self._discard_print_start(print_start)
             print_start = []
             print_waits = False
         request_status = print_waits or not (print_start or self._command_queue.qsize())

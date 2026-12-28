@@ -1488,3 +1488,40 @@ def test_stop_commands_cancel_a_waiting_print(env, start, stop):
     env.device.write_socket_data()
     assert env.sent(stop.upper() + "\r\n") == 1
     assert env.sent("M23") == env.sent("M24") == env.sent("M32") == 0
+
+
+def drop_because_busy(env):
+    env.device.read_line("M997 PAUSE")
+
+
+def drop_because_stopped(env):
+    send_manual_command(env, "m26")
+
+
+def drop_because_another_file_is_chosen(env):
+    send_manual_command(env, "m23 b.gcode")
+
+
+def drop_because_nobody_answers(env):
+    env.now += 60
+    env.device.write_socket_data()
+
+
+def drop_because_disconnected(env):
+    env.device._close_connection()
+
+
+@pytest.mark.parametrize("drop", [
+    drop_because_busy, drop_because_stopped, drop_because_another_file_is_chosen,
+    drop_because_nobody_answers, drop_because_disconnected])
+def test_head_can_move_after_a_resume_was_dropped_with_the_print(env, drop):
+    env.device.read_line("M997 PAUSE")
+    send_manual_command(env, "m32 !a.gco#")
+    env.device.write_socket_data()
+    env.device.resumePrint()
+    drop(env)
+    assert "M24" not in env.commands()
+    env.device._homeBed()
+    assert not env.device._ischanging
+    if drop is not drop_because_disconnected:
+        assert "G28 Z" in env.commands()
