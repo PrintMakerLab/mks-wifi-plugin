@@ -27,11 +27,15 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - Port 80 (HTTP): upload. The module confirms with `{"err":0}` when it has all data, which can be
   before the file is completely written to the SD card.
 - Port 8080 (TCP): commands and status. A timer sends status requests and the queued commands.
-  The interval from the printer settings (2 seconds by default) is for reconnect attempts and
-  status requests. Once connected, waiting commands and the file list take at most about 2
-  seconds. The value `-1` turns off only the automatic reconnection, the timer still runs every
-  2 seconds. The timer is stopped during an upload, and every way out of an upload must start it
-  again.
+  The interval from the printer settings (2 seconds by default) is for status requests and
+  repeated reconnect attempts. Once connected, waiting commands are sent within about 2 seconds
+  and the file list is requested within about 4. The first retry after a lost connection comes
+  within about 2 seconds. With `-1` the status is requested every 2 seconds while connected, and
+  after a lost connection the timer stops until the user connects again. Closing the connection
+  empties the command queue. The timer is stopped during an upload, and every way out of an
+  upload must start it again.
+- The known printer state can be old. `M23` with its `M24` is sent only after a new `M997` answer
+  says idle, and an upload asks for a new state first if the last answer is older than 4 seconds.
 - `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
   Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
