@@ -26,14 +26,14 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 
 - Port 80 (HTTP): upload. The module confirms with `{"err":0}` when it has all data, which can be
   before the file is completely written to the SD card.
-- Port 8080 (TCP): commands and status. A timer sends status requests and the queued commands.
-  The interval from the printer settings (2 seconds by default) is for status requests and
-  repeated reconnect attempts. Once connected, waiting commands are sent within about 2 seconds
-  and the file list is requested within about 4. The first retry after a lost connection comes
-  within about 2 seconds. With `-1` the status is requested every 2 seconds while connected, and
-  after a lost connection the timer stops until the user connects again. Closing the connection
-  empties the command queue. The timer is stopped during an upload, and every way out of an
-  upload must start it again.
+- Port 8080 (TCP): commands and status. The socket ignores the system proxy, see #423. A timer sends
+  status requests and the queued commands. The interval from the printer settings (2 seconds by
+  default) is for status requests and repeated reconnect attempts. Once connected, waiting commands
+  are sent within about 2 seconds and the file list is requested within about 4. The first retry
+  after a lost connection comes within about 2 seconds. With `-1` the status is requested every 2
+  seconds while connected, and after a lost connection the timer stops until the user connects
+  again. Closing the connection empties the command queue. The timer is stopped during an upload,
+  and every way out of an upload must start it again.
 - The known printer state can be old. `M23` with its `M24` is sent only after a new `M997` answer
   says idle, and is dropped after about 30 seconds without one. An upload asks for a new state
   first if the last answer is older than 4 seconds, also after a dialog. Collect everything that
