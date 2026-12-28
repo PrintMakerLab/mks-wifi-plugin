@@ -26,8 +26,10 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 
 - Port 80 (HTTP): upload. The module confirms with `{"err":0}` when it has all data, which can be
   before the file is completely written to the SD card.
-- Port 8080 (TCP): commands and status. A 2-second timer sends the queued commands. The timer is
-  stopped during an upload, and every way out of an upload must start it again.
+- Port 8080 (TCP): commands and status. A timer sends the queued commands. Its interval comes
+  from the printer settings (2 seconds by default). The value `-1` turns off only the automatic
+  reconnection, because the timer still sends the commands. The timer is stopped during an
+  upload, and every way out of an upload must start it again.
 - `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
   Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
@@ -63,6 +65,12 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `tests/test_output_device.py` runs the real device class with a simulated Cura. Use its `env`
   and `send` fixtures: `send` covers both "Print over" and "Upload file".
 - `tests/test_uploader.py` uses a real local server. Wait for events, not for fixed times.
+- `tests/plugin_loader.py`: loads the plugin modules with stand-ins for Cura and Qt.
+- `tests/test_output_device_plugin.py`: reconnects an existing printer or creates a missing one.
+- `tests/test_machine_config.py`: saves and reads the update interval, and reconnects when it
+  changes.
+- `tests/test_machine_config_qml.py`: the QML calls only methods that exist, and accepts only
+  valid intervals.
 - Do not add `tests/__init__.py`: pytest would then import the plugin, which only works in Cura.
 - Passing tests do not prove that it works in Cura or on a printer. Say what was not tested, and
   list the manual checks in the pull request.
