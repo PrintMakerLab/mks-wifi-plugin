@@ -247,11 +247,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def disconnect(self):
         upload_running = self._is_upload_running()
         self._abort_upload()
-        Logger.log("d", "MKS socket disconnecting from %s:%s" % (str(self._address), str(self._port)))
-        if self._socket is not None:
-            self._socket.readyRead.disconnect(self.on_read)
-            self._socket.close()
-            # self._socket.abort()
+        self._close_connection()
         if self._progress_message:
             self._progress_message.hide()
             self._progress_message = None
@@ -259,6 +255,13 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._error_message.hide()
         if upload_running:
             self.show_error_message(self._translations.get("upload_disconnected"))
+
+    def _close_connection(self):
+        Logger.log("d", "MKS socket disconnecting from %s:%s" % (str(self._address), str(self._port)))
+        if self._socket is not None:
+            self._socket.readyRead.disconnect(self.on_read)
+            self._socket.close()
+            # self._socket.abort()
         self._update_timer.stop()
         self.setConnectionState(ConnectionState.Closed)
 
@@ -941,7 +944,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self.write_socket_data()
         else:
             Logger.log("d", "MKS wifi reconnecting")
-            self.disconnect()
+            # Not disconnect(): it would hide the message about the last upload
+            self._close_connection()
             self.connect()
 
     def write_socket_data(self):

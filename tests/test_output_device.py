@@ -54,6 +54,7 @@ class FakeBaseDevice:
         pass
 
     setPriority = setName = setShortDescription = setDescription = setIconName = setConnectionText = _ignore
+    _setAcceptsCommands = _ignore
 
 
 class FakeTimer:
@@ -471,6 +472,22 @@ def test_user_is_told_when_the_print_cannot_be_started(env, send):
     env.uploads[0].finish()
     assert env.commands() == []
     assert env.messages()[-1] == "The file was sent, but the print could not be started: no connection to the printer."
+
+
+@pytest.mark.parametrize("result", ["ok", "ok_no_response", "failed"])
+def test_result_message_stays_visible_when_the_plugin_reconnects(env, send, result):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.connected = False
+    env.uploads[0].finish(result)
+    message = env.device._error_message
+    old_socket = env.device._socket
+    env.device._update()
+    message.hide.assert_not_called()
+    assert env.device._error_message is message  # the next message still replaces it
+    old_socket.close.assert_called()
+    assert env.device._socket is not old_socket
+    assert env.device._update_timer.active
 
 
 # -- 5. cancelling while the file is still being prepared ---------------------
