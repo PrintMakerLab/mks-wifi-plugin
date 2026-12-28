@@ -1620,3 +1620,49 @@ def test_answer_is_handled_without_an_active_printer(env):
     receive(env, b"M997 PRINTING")
     # on_read() hides exceptions, so check the result
     assert env.device._isPrinting
+
+
+def start_print_from_sd_card(env):
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.write_socket_data()  # asks for the status first
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+
+
+def resume_print(env):
+    env.device.read_line("M997 PAUSE")
+    env.device.sendCommand("M24")
+    env.device.write_socket_data()
+
+
+@pytest.mark.parametrize("action, commands", [
+    (start_print_from_sd_card, ["M23 a.gcode", "M24"]), (resume_print, ["M24"])])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_print_commands_are_in_the_debug_log(env, action, commands, enabled):
+    if enabled:
+        env.metadata[DEBUG_LOG] = "true"
+    action(env)
+    for command in commands:
+        assert env.sent(command) == 1
+        assert sum(command in line for line in traffic(env)) == (1 if enabled else 0)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_status_request_before_an_upload_is_in_the_debug_log(old_status, enabled):
+    env = old_status
+    if enabled:
+        env.metadata[DEBUG_LOG] = "true"
+    env.module.Logger.log.reset_mock()
+    env.print_job("a")
+    assert env.sent("M997") == 1
+    assert [line.strip() for line in traffic(env)] == (["_send_data: M997"] if enabled else [])
+
+
+@pytest.mark.parametrize("answer", [b"B:50 /60 T0:oops /0 T1:0 /0 @:0", b"M997 \xff\xfe"])
+def test_parse_warning_shows_the_answer_without_the_debug_log(env, answer):
+    receive(env, b"M997 IDLE")
+    receive(env, answer)
+    warnings = [call.args[1] for call in env.module.Logger.logException.call_args_list]
+    assert len(warnings) == 1
+    assert repr(answer)[2:-1] in warnings[0]
+    assert "IDLE" not in warnings[0]

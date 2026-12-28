@@ -703,6 +703,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             return False
         self._waiting_upload = upload
         self._print_allowed = False  # the upload drops a waiting print
+        self._log_traffic("_send_data: M997")
         self._socket.write(b"M997\r\n")
         self._status_timer.start()
         return True
@@ -1215,6 +1216,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         _send_data = "M105\r\nM997\r\n" if request_status else ""
         if print_start and not print_waits:
             for command in print_start:
+                self._log_traffic("_send_data: %s" % command)
                 self._socket.write(command.encode(sys.getfilesystemencoding()))
             self._print_check_started_at = None
         if self.isBusy():
@@ -1223,6 +1225,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             _queue_data = self._command_queue.get()
             names = self._command_names(_queue_data)
             if "M24" in names:
+                self._log_traffic("_send_data: %s" % _queue_data)
                 self._socket.write(
                     _queue_data.encode(sys.getfilesystemencoding()))
                 continue
@@ -1443,17 +1446,23 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if not self._socket:
             self.disconnect()
             return
+        # An error can come before a line is read
+        received = b""
         try:
             if self._connection_state != ConnectionState.Connected:
                 self.printer_set_connect()
             if not self._printers:
                 self._createPrinterList()
             while self._socket.canReadLine():
-                s = (str(self._socket.readLine().data(), encoding=sys.getfilesystemencoding())).replace("\r", "").replace("\n", "")
+                # Kept before decoding, so that the warning can show an unreadable answer
+                received = self._socket.readLine().data()
+                s = str(received, encoding=sys.getfilesystemencoding())
+                s = s.replace("\r", "").replace("\n", "")
                 self._log_traffic("mks recv: " + s)
                 self.read_line(s)
         except Exception as e:
-            Logger.logException("w", "MKS: error while parsing printer response: %s" % str(e))
+            Logger.logException(
+                "w", "MKS: error while parsing printer response %r: %s" % (received, e))
 
     def _updateTargetBedTemperature(self, temperature):
         if self._target_bed_temperature == temperature:
