@@ -31,12 +31,12 @@ def preview():
         return importlib.import_module(PACKAGE + ".MKSPreview")
 
 
-def first_block(preview, metadata, encoder_error=None):
-    """Runs add_preview() with a 1x1 black image, returns the start of the G-code"""
+def first_block(preview, metadata, size=1, encoder_error=None):
+    """Runs add_preview() with a square black image, returns the start of the G-code"""
     image = preview.Snapshot.snapshot.return_value
     scaled = image.scaled.return_value
-    scaled.size.return_value.height.return_value = 1
-    scaled.size.return_value.width.return_value = 1
+    scaled.size.return_value.height.return_value = size
+    scaled.size.return_value.width.return_value = size
     color = scaled.pixelColor.return_value
     color.red.return_value = color.green.return_value = color.blue.return_value = 0
     scaled.pixelColor.side_effect = encoder_error
@@ -68,3 +68,21 @@ def test_gcode_does_not_start_with_an_empty_line_when_encoding_fails(preview):
 ])
 def test_preview_is_still_separated_from_the_gcode(preview, metadata, expected):
     assert first_block(preview, metadata).startswith(expected + "\r" + HEADER)
+
+
+@pytest.mark.parametrize("key, marker", [
+    ("mks_simage", ";;simage:"),
+    ("mks_gimage", ";;;gimage:"),
+])
+def test_short_encoded_preview_does_not_start_with_an_empty_line(preview, key, marker):
+    metadata = {key: "50", "mks_is_preview_encoded": "True"}
+    block = first_block(preview, metadata, size=50)
+    assert block.startswith(marker)
+    assert "\r" + HEADER in block
+
+
+def test_short_encoded_previews_are_still_separated(preview):
+    metadata = {"mks_simage": "50", "mks_gimage": "50", "mks_is_preview_encoded": "True"}
+    block = first_block(preview, metadata, size=50)
+    assert block.startswith(";;simage:")
+    assert "\r;;;gimage:" in block

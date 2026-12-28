@@ -130,6 +130,9 @@ def generate_preview(global_container_stack, image):
         Logger.log("d", "mks_gimage value: " + str(gimage))
             # ;; - needed for correct colors. do not remove them.
         screenshot_string += add_screenshot_str(image, gimage, gimage, ";;gimage:",encoded)
+    # A short encoded image starts with the line break that belongs after a previous line.
+    # Some printers reject a file that starts with an empty line, see #422.
+    screenshot_string = screenshot_string.lstrip("\r")
     if screenshot_string:
         screenshot_string += "\r"
     return simage,gimage,screenshot_string
