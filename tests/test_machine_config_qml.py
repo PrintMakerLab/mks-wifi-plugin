@@ -110,3 +110,8 @@ def test_debug_log_checkbox_shows_and_saves_the_setting():
     assert "checked: manager.isDebugLogEnabled()" in checkbox
     assert "manager.setDebugLog(debugLog.checked)" in checkbox
     assert "enabled: mksSupport.checked" in checkbox
+
+
+def test_debug_log_checkbox_is_reset_when_the_plugin_is_turned_off():
+    handler = qml_block(QML[QML.index("id: mksSupport"):].split("onCheckedChanged: ", 1)[1])
+    assert handler.index("debugLog.checked = false") > handler.index("manager.pluginDisable()")

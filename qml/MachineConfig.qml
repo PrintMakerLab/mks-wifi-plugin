@@ -811,6 +811,7 @@ Cura.MachineAction {
                     mksScreenshotSupport.checked = false
                     manager.pluginDisable()
                     updateIntervalInput.text = manager.getUpdateInterval()
+                    debugLog.checked = false
                 }
             }
         }

@@ -238,6 +238,8 @@ class MachineConfig(MachineAction):
             global_container_stack.removeMetaDataEntry(Constants.MAX_FILENAME_LEN)
             global_container_stack.setMetaDataEntry(Constants.UPDATE_INTERVAL, None)
             global_container_stack.removeMetaDataEntry(Constants.UPDATE_INTERVAL)
+            global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, None)
+            global_container_stack.removeMetaDataEntry(Constants.DEBUG_LOG)
             global_container_stack.setMetaDataEntry(Constants.SCREENSHOT_INDEX, None)
             global_container_stack.removeMetaDataEntry(Constants.SCREENSHOT_INDEX)
             global_container_stack.setMetaDataEntry(Constants.SIMAGE, None)
