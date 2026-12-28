@@ -1567,3 +1567,56 @@ def test_waiting_print_starts_when_the_waiting_upload_is_cancelled(old_status, s
     env.device.read_line("M997 IDLE")
     env.device.write_socket_data()
     assert env.sent(start[0].split()[0].upper()) == 1
+
+
+# -- debug log ----------------------------------------------------------------
+
+DEBUG_LOG = "mks_debug_log"
+
+
+def receive(env, line):
+    """One line from the printer, through the socket"""
+    env.device._socket.canReadLine.side_effect = [True, False]
+    env.device._socket.readLine.return_value.data.return_value = line + b"\r\n"
+    env.device.on_read()
+
+
+def traffic(env):
+    """What was logged about sent and received data"""
+    lines = [call.args[1] for call in env.module.Logger.log.call_args_list]
+    return [line for line in lines if line.startswith(("_send_data: ", "mks recv: "))]
+
+
+def test_traffic_is_not_logged_by_default(env):
+    env.device.write_socket_data()
+    receive(env, b"M997 IDLE")
+    assert traffic(env) == []
+
+
+def test_traffic_is_logged_when_the_setting_is_on(env):
+    env.metadata[DEBUG_LOG] = "true"
+    env.device.write_socket_data()
+    receive(env, b"M997 IDLE")
+    assert traffic(env) == ["_send_data: M105  M997  ", "mks recv: M997 IDLE"]
+
+
+def test_debug_log_setting_is_used_at_once(env):
+    env.metadata[DEBUG_LOG] = "true"
+    receive(env, b"M997 IDLE")
+    del env.metadata[DEBUG_LOG]
+    receive(env, b"M997 PAUSE")
+    assert traffic(env) == ["mks recv: M997 IDLE"]
+
+
+def test_printer_works_without_the_debug_log(env):
+    env.device.write_socket_data()
+    receive(env, b"M997 PRINTING")
+    assert env.sent("M105") == env.sent("M997") == 1
+    assert env.device._isPrinting
+
+
+def test_answer_is_handled_without_an_active_printer(env):
+    env.app.getGlobalContainerStack.return_value = None
+    receive(env, b"M997 PRINTING")
+    # on_read() hides exceptions, so check the result
+    assert env.device._isPrinting
