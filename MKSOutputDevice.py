@@ -158,9 +158,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._ischanging = False
 
         self._update_timer = QTimer()
-        self._update_timer.setInterval(2000)
+        # Qt counts in milliseconds, the setting is in seconds
+        self._update_timer.setInterval(utils.DEFAULT_UPDATE_INTERVAL * 1000)
         self._update_timer.setSingleShot(False)
         self._update_timer.timeout.connect(self._update)
+        self._reconnect_enabled = True
 
         self._preheat_timer = QTimer()
         self._preheat_timer.setSingleShot(True)
@@ -242,7 +244,18 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._setAcceptsCommands(True)
         self._socket.readyRead.connect(self.on_read)
         self.setConnectionState(ConnectionState.Connecting)
+        self._apply_update_interval()
         self._update_timer.start()
+
+    def _apply_update_interval(self) -> None:
+        stack = Application.getInstance().getGlobalContainerStack()
+        interval = utils.parse_update_interval(
+            stack.getMetaDataEntry(Constants.UPDATE_INTERVAL))
+        self._reconnect_enabled = interval != utils.NO_RECONNECT
+        # -1 only turns off the reconnect, the printer is still polled
+        if not self._reconnect_enabled:
+            interval = utils.DEFAULT_UPDATE_INTERVAL
+        self._update_timer.setInterval(interval * 1000)
 
     def disconnect(self):
         upload_running = self._is_upload_running()

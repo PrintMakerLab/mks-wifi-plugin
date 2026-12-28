@@ -14,10 +14,11 @@ from plugin_loader import load_plugin_module
 class FakeTimer:
     def __init__(self, active):
         self.active = active
+        self.interval = None
         self.timeout = MagicMock()
 
     def setInterval(self, interval):
-        pass
+        self.interval = interval
 
     def setSingleShot(self, single_shot):
         pass
@@ -492,3 +493,14 @@ def test_status_updates_continue_when_printer_is_busy(env):
     env.print_job("a")
     assert env.uploads == []
     assert env.device._update_timer.active
+
+
+@pytest.mark.parametrize("stored, milliseconds, reconnect", [
+    (None, 2000, True), ("10", 10000, True), ("abc", 2000, True), ("-1", 2000, False)])
+def test_update_interval_is_used_on_connect(env, stored, milliseconds, reconnect):
+    if stored is not None:
+        env.metadata[env.module.Constants.UPDATE_INTERVAL] = stored
+    env.device.connect()
+    assert env.device._update_timer.interval == milliseconds
+    assert env.device._update_timer.active
+    assert env.device._reconnect_enabled is reconnect
