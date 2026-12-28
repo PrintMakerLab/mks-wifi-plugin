@@ -66,8 +66,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - Cura 5.0 and newer must keep working. Before using an API, check that it exists in the oldest
   version in `supported_sdk_versions`. Add a version to that list only after testing it.
 - Log with `UM.Logger`, never with `print()`.
-- Log data that is sent to or received from the printer only with `_log_traffic()`. It is off by
-  default, because it would fill `cura.log`, see #137.
+- Log the regular traffic on port 8080 only with `_log_traffic()`. It is off by default, because it
+  would fill `cura.log`, see #137. Uploads, reconnects, warnings and errors are always logged.
 - Renaming a `pyqtProperty`, `pyqtSlot` or `pyqtSignal`? Search the `.qml` files too: nothing
   reports a mismatch before runtime.
 - Style: PEP 8 with lines up to 100 characters, type hints for new code. Match the names around

@@ -375,7 +375,7 @@ class MachineConfig(MachineAction):
 
     @pyqtSlot(str)
     def setDebugLog(self, is_debug_log_enabled: str) -> None:
-        # Off means the key is absent, so the plugin skips the traffic logging entirely
+        # Only the presence of the key counts, so "off" has to remove it
         global_container_stack = Application.getInstance().getGlobalContainerStack()
         if global_container_stack:
             if is_debug_log_enabled == "true":
