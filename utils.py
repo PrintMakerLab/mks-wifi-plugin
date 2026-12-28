@@ -3,6 +3,25 @@
 
 from UM.Logger import Logger
 
+DEFAULT_UPDATE_INTERVAL = 2
+MAX_UPDATE_INTERVAL = 60
+# -1 turns off the reconnect after the connection is lost
+NO_RECONNECT = -1
+
+def parse_update_interval(value):
+    # The value comes from the printer metadata as text, so it is checked here, not in the UI.
+    # This module is imported without Cura in the tests, so it must not import Constants.
+    try:
+        interval = int(value)
+    except (TypeError, ValueError):
+        interval = None
+    if interval is not None and (interval == NO_RECONNECT or 1 <= interval <= MAX_UPDATE_INTERVAL):
+        return interval
+    if value not in (None, ""):
+        Logger.log("w", "Invalid update interval %s, using the default %d." %
+                   (value, DEFAULT_UPDATE_INTERVAL))
+    return DEFAULT_UPDATE_INTERVAL
+
 def generate_new_filename(existing_files, current_filename, max_len):
     Logger.log("d", "Starting generating new file name. Current name: %s, max len: %d, existing files on SD card: %s." % (current_filename, max_len, ", ".join(existing_files)))
 

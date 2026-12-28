@@ -6,7 +6,17 @@
 # 2. - run tests from command line in the plugin folder: python -m pytest
 #    - run tests from Visual Studio Code: https://code.visualstudio.com/docs/python/testing
 
+import pytest
+
 import utils
+
+@pytest.mark.parametrize("value, expected", [("1", 1), ("5", 5), ("60", 60), ("-1", -1), (5, 5)])
+def test_valid_update_interval(value, expected):
+    assert utils.parse_update_interval(value) == expected
+
+@pytest.mark.parametrize("value", [None, "", "0", "-2", "61", "1.5", "abc"])
+def test_invalid_update_interval_gives_the_default(value):
+    assert utils.parse_update_interval(value) == 2
 
 def test_generate_new_filename_without_truncation():
     simulate_printing_and_validate_result(
