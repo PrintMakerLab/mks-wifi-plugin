@@ -159,7 +159,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
         self._update_timer = QTimer()
         # Qt counts in milliseconds, the setting is in seconds
-        self._update_timer.setInterval(utils.DEFAULT_UPDATE_INTERVAL * 1000)
+        self._poll_interval: int = utils.DEFAULT_UPDATE_INTERVAL * 1000
+        self._update_timer.setInterval(self._poll_interval)
         self._update_timer.setSingleShot(False)
         self._update_timer.timeout.connect(self._update)
         self._reconnect_enabled = True
@@ -245,6 +246,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._socket.readyRead.connect(self.on_read)
         self.setConnectionState(ConnectionState.Connecting)
         self._apply_update_interval()
+        self._update_timer.setInterval(self._short_interval())
         self._update_timer.start()
 
     def _apply_update_interval(self) -> None:
@@ -255,7 +257,19 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         # -1 only turns off the reconnect, the printer is still polled
         if not self._reconnect_enabled:
             interval = utils.DEFAULT_UPDATE_INTERVAL
-        self._update_timer.setInterval(interval * 1000)
+        self._poll_interval = interval * 1000
+
+    def _short_interval(self) -> int:
+        """Used while connecting or while a command waits, so that a long interval does not
+        delay them."""
+        return min(utils.DEFAULT_UPDATE_INTERVAL * 1000, self._poll_interval)
+
+    def _shorten_update_interval(self) -> None:
+        """Does not start the timer, because an upload may be running."""
+        # Setting the interval restarts a running timer, so only do it when it is needed.
+        # Otherwise several commands in a row would keep postponing the first one.
+        if self._update_timer.interval() > self._short_interval():
+            self._update_timer.setInterval(self._short_interval())
 
     def reconnect_printer(self) -> None:
         """Applies changed settings without cancelling a running upload."""
@@ -739,6 +753,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             elif isinstance(cmd, list):
                 for each_command in cmd:
                     self._command_queue.put(each_command + "\r\n")
+            self._shorten_update_interval()
 
     @pyqtProperty(int, notify = connectionStateChanged)
     def connectionState(self) -> "ConnectionState":
@@ -964,6 +979,10 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def _update(self):
         if self.isSocketInConnectedState():
             self.write_socket_data()
+            # The interval of the user starts after the first answer of the printer
+            if (self._connection_state == ConnectionState.Connected
+                    and self._update_timer.interval() != self._poll_interval):
+                self._update_timer.setInterval(self._poll_interval)
         elif self._reconnect_enabled:
             Logger.log("d", "MKS wifi reconnecting")
             # Not disconnect(): it would hide the message about the last upload

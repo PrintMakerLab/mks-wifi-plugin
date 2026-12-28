@@ -14,11 +14,14 @@ from plugin_loader import load_plugin_module
 class FakeTimer:
     def __init__(self, active):
         self.active = active
-        self.interval = None
+        self.intervals = []  # every value that was set, the last one is used
         self.timeout = MagicMock()
 
+    def interval(self):
+        return self.intervals[-1]
+
     def setInterval(self, interval):
-        self.interval = interval
+        self.intervals.append(interval)
 
     def setSingleShot(self, single_shot):
         pass
@@ -495,15 +498,76 @@ def test_status_updates_continue_when_printer_is_busy(env):
     assert env.device._update_timer.active
 
 
-@pytest.mark.parametrize("stored, milliseconds, reconnect", [
-    (None, 2000, True), ("10", 10000, True), ("abc", 2000, True), ("-1", 2000, False)])
-def test_update_interval_is_used_on_connect(env, stored, milliseconds, reconnect):
+def printer_answers(env):
+    """The first answer after connecting changes the state and asks for the file list"""
+    env.device._socket.canReadLine.return_value = False
+    env.device.on_read()
+
+
+@pytest.mark.parametrize("stored, short, polling, reconnect", [
+    (None, 2000, 2000, True), ("1", 1000, 1000, True), ("10", 2000, 10000, True),
+    ("60", 2000, 60000, True), ("abc", 2000, 2000, True), ("-1", 2000, 2000, False)])
+def test_update_interval_is_used_after_connecting(env, stored, short, polling, reconnect):
     if stored is not None:
         env.metadata[env.module.Constants.UPDATE_INTERVAL] = stored
+    timer = env.device._update_timer
     env.device.connect()
-    assert env.device._update_timer.interval == milliseconds
-    assert env.device._update_timer.active
+    assert timer.interval() == short
+    assert timer.active
     assert env.device._reconnect_enabled is reconnect
+
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert timer.interval() == short  # no answer yet
+
+    printer_answers(env)
+    assert timer.interval() == short
+    env.device._update()
+    assert env.sent("M20") == 1
+    assert timer.interval() == polling
+    env.device._update()
+    assert timer.interval() == polling
+
+
+def connect_and_poll(env, interval):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = interval
+    env.device.connect()
+    printer_answers(env)
+    env.device._update()
+
+
+def test_command_does_not_wait_for_a_long_interval(env):
+    connect_and_poll(env, "60")
+    timer = env.device._update_timer
+    assert timer.interval() == 60000
+    env.device.sendCommand("M25")
+    assert timer.interval() == 2000
+    changes = len(timer.intervals)
+    env.device.sendCommand("M106")
+    # setInterval() restarts a running QTimer, so it would delay the first command
+    assert len(timer.intervals) == changes
+    env.device._update()
+    assert env.sent("M25") == env.sent("M106") == 1
+    assert timer.interval() == 60000
+
+
+def test_command_keeps_a_shorter_interval(env):
+    connect_and_poll(env, "1")
+    timer = env.device._update_timer
+    changes = len(timer.intervals)
+    env.device.sendCommand("M25")
+    env.device._update()
+    assert env.sent("M25") == 1
+    assert timer.interval() == 1000
+    assert len(timer.intervals) == changes
+
+
+def test_command_during_an_upload_does_not_start_the_timer(env, send):
+    connect_and_poll(env, "60")
+    send("a")
+    env.device.sendCommand("M106")
+    assert env.commands() == ["M106"]
+    assert not env.device._update_timer.active
 
 
 @pytest.fixture
@@ -569,11 +633,22 @@ def test_reconnect_uses_the_new_interval(env):
     env.device.reconnect_printer()
     old_socket.close.assert_called()
     assert env.device._socket is not old_socket
-    assert env.device._update_timer.interval == 10000
+    assert env.device._update_timer.interval() == 2000
     assert env.device._update_timer.active
+    printer_answers(env)
+    env.device._update()
+    assert env.device._update_timer.interval() == 10000
+
+
+def test_reconnect_with_a_longer_interval_does_not_keep_the_old_one(env):
+    connect_and_poll(env, "1")
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
+    env.device.reconnect_printer()
+    assert env.device._update_timer.interval() == 2000
 
 
 def test_reconnect_does_not_stop_an_upload(env, send):
+    connect_and_poll(env, "2")
     send("a")
     socket = env.device._socket
     env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
@@ -582,5 +657,7 @@ def test_reconnect_does_not_stop_an_upload(env, send):
     assert env.device._socket is socket
     assert not env.device._update_timer.active
     env.uploads[0].finish()
-    assert env.device._update_timer.interval == 10000
     assert env.device._update_timer.active
+    assert env.device._update_timer.interval() == 2000  # the file list is requested first
+    env.device._update()
+    assert env.device._update_timer.interval() == 10000
