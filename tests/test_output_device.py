@@ -816,3 +816,36 @@ def test_shorter_interval_is_used_right_after_an_upload(env, send, end):
         env.uploads[0].finish("failed")
     assert env.device._update_timer.active
     assert env.device._update_timer.interval() == 1000
+
+
+# -- first connection fails without automatic reconnection ---------------------
+
+NOT_CONNECTED = "Could not connect to the printer. Automatic reconnection is turned off."
+
+
+def test_user_is_told_when_the_connection_fails(no_reconnect):
+    lose_connection(no_reconnect)
+    assert no_reconnect.messages() == [NOT_CONNECTED]
+
+
+def test_lost_connection_is_not_reported_as_a_failed_one(env):
+    connect_and_poll(env, "-1")
+    lose_connection(env)
+    assert env.device._socket is None
+    assert env.messages() == []  # the plugin shows "disconnected"
+
+
+def test_failed_connection_is_not_reported_when_it_is_tried_again(env):
+    env.device.connect()
+    lose_connection(env)
+    assert env.messages() == []
+
+
+def test_failed_connection_does_not_hide_the_upload_result(no_reconnect, send):
+    env = no_reconnect
+    send("a")
+    env.uploads[0].finish()
+    upload_result = env.device._error_message
+    lose_connection(env)
+    assert env.messages()[-1] == NOT_CONNECTED
+    upload_result.hide.assert_not_called()

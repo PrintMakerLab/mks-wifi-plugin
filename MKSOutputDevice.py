@@ -212,6 +212,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             "print_connection_closed": catalog.i18nc(
                 "@info:status",
                 "The print was not started, because the connection to the printer was closed."),
+            "connection_failed": catalog.i18nc(
+                "@info:status",
+                "Could not connect to the printer. Automatic reconnection is turned off."),
             "gcode_prepare": catalog.i18nc("@warning:status", "Please prepare G-code before exporting."),
             "connected": catalog.i18nc("@info:status", "TFT Connect succeed"),
             "error_1": catalog.i18nc("@info:status", "Error: Command can not send"),
@@ -1018,7 +1021,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         elif (self._socket is None
               or self._socket.state() == QTcpSocket.SocketState.UnconnectedState):
             Logger.log("d", "MKS wifi connection lost, automatic reconnection is off")
+            was_connecting = self._connection_state == ConnectionState.Connecting
             self._close_connection()
+            if was_connecting:
+                # Not show_error_message(): it would hide the message about the last upload
+                Message(self._translations.get("connection_failed")).show()
             # A second close would disconnect readyRead again, which raises TypeError
             self._socket = None
 
