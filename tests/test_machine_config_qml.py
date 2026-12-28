@@ -67,3 +67,27 @@ def test_interval_field_is_reset_when_the_plugin_is_turned_off():
     handler = qml_block(QML[QML.index("id: mksSupport"):].split("onCheckedChanged: ", 1)[1])
     disable = handler.index("manager.pluginDisable()")  # deletes the saved interval
     assert handler.index("updateIntervalInput.text = manager.getUpdateInterval()") > disable
+
+
+def test_every_method_used_in_qml_is_a_slot():
+    used = set(re.findall(r"\bmanager\.(\w+)\(", QML))
+    slots = re.findall(r"@pyqtSlot\(.*\)\n    def (\w+)\(", read("MachineConfig.py"))
+    assert used <= set(slots)
+
+
+def test_connect_button_also_works_for_the_current_address():
+    # After a lost connection without automatic reconnection the address is still the same
+    assert "getCurrentAddress" not in qml_block("function connectPrinter()")
+
+
+def test_interval_field_saves_its_text():
+    field = QML[QML.index("id: updateIntervalInput"):]
+    handler = qml_block(field.split("onEditingFinished: ", 1)[1])
+    assert "manager.setUpdateInterval(updateIntervalInput.text)" in handler
+
+
+def test_invalid_interval_is_replaced_by_the_saved_one():
+    field = QML[QML.index("id: updateIntervalInput"):]
+    handler = qml_block(field.split("onActiveFocusChanged: ", 1)[1])
+    condition = handler.index("if (!activeFocus && !acceptableInput)")
+    assert handler.index("text = manager.getUpdateInterval()") > condition

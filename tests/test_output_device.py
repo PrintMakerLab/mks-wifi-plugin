@@ -849,3 +849,31 @@ def test_failed_connection_does_not_hide_the_upload_result(no_reconnect, send):
     lose_connection(env)
     assert env.messages()[-1] == NOT_CONNECTED
     upload_result.hide.assert_not_called()
+
+
+# -- settings changed at an unusual moment -------------------------------------
+
+def test_reconnect_closes_the_old_connection_first(env):
+    connect_and_poll(env, "2")
+    old_socket = env.device._socket
+    env.module.QTcpSocket.return_value = MagicMock()
+    states = []
+    env.device.connectionStateChanged.emit.side_effect = (
+        lambda key: states.append(env.device._connection_state))
+    env.device.reconnect_printer()
+    old_socket.readyRead.disconnect.assert_called_once_with(env.device.on_read)
+    old_socket.close.assert_called()
+    state = env.module.ConnectionState
+    assert states == [state.Closed, state.Connecting]
+
+
+def test_reconnect_while_the_file_is_prepared_does_not_stop_the_upload(env):
+    connect_and_poll(env, "2")
+    socket = env.device._socket
+    env.module.QTcpSocket.return_value = MagicMock()
+    env.on_process_events(env.device.reconnect_printer)
+    env.print_job("a")
+    env.module.QCoreApplication.processEvents.assert_called()
+    assert env.names() == ["a.gcode"]
+    assert env.device._socket is socket
+    assert not env.device._update_timer.active
