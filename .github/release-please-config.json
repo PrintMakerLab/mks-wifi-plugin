@@ -3,7 +3,7 @@
   "separate-pull-requests": false,
   "group-pull-request-title-pattern": "chore: release ${branch}",
   "signoff": "Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>",
-  "extra-label": "pull request: skip-changelog",
+  "extra-label": "pull request: maintenance",
   "packages": {
     ".": {
       "release-type": "simple",

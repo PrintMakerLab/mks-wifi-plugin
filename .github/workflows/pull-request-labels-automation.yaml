@@ -46,7 +46,7 @@ jobs:
               "test": "pull request: maintenance",
               "translation": "pull request: translation",
               "docs": "pull request: documentation",
-              "revert": "pull request: skip-changelog"
+              "revert": "pull request: maintenance"
             }
           # Do not ignore any labels (default ignores chore:)
           ignored_types: '[]'
