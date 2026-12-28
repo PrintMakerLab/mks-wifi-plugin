@@ -16,7 +16,7 @@ from cura.PrinterOutput.GenericOutputController import GenericOutputController
 from cura.Machines.ContainerTree import ContainerTree
 
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
-from PyQt6.QtNetwork import QTcpSocket
+from PyQt6.QtNetwork import QNetworkProxy, QTcpSocket
 from PyQt6.QtCore import QUrl, QTimer, pyqtSignal, pyqtProperty, pyqtSlot, QCoreApplication
 from queue import Queue
 from typing import Callable, Optional
@@ -263,6 +263,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._socket.abort()
             self._socket = None
         self._socket = QTcpSocket()
+        # The printer is in the local network, a system proxy usually cannot reach it
+        self._socket.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
         self._socket.connectToHost(self._address, self._port)
         global_container_stack = Application.getInstance().getGlobalContainerStack()
 

@@ -1348,3 +1348,18 @@ def test_answers_between_the_file_names_are_still_used(env):
     assert env.device._printing_filename == "part.gcode"
     assert env.device._printing_progress == 50
     assert not env.device.isBusy()
+
+
+# -- the printer is reached without a proxy ------------------------------------
+
+@pytest.mark.parametrize("open_connection", ["connect", "_update"])
+def test_printer_is_reached_without_a_proxy(env, open_connection):
+    env.connected = False
+    socket = env.module.QTcpSocket.return_value = MagicMock()
+    getattr(env.device, open_connection)()
+    calls = [call[0] for call in socket.method_calls]
+    assert "setProxy" in calls
+    assert calls.index("setProxy") < calls.index("connectToHost")
+    proxy = env.module.QNetworkProxy
+    proxy.assert_called_once_with(proxy.ProxyType.NoProxy)
+    socket.setProxy.assert_called_once_with(proxy.return_value)
