@@ -52,25 +52,27 @@ jobs:
             Current summary: 
             "{subject}"
 
-      - uses: marocchino/sticky-pull-request-comment@v2.9.0
-        # When the previous steps fails, the workflow would stop. By adding this
-        # condition you can continue the execution with the populated error message.
-        if: ${{ always() }}
+      # Both messages have the same header, and "recreate" removes the previous one first. So the
+      # pull request always has one message, about the current title.
+      - name: Show that the title is correct
+        if: ${{ success() }}
+        uses: marocchino/sticky-pull-request-comment@v2.9.0
         with:
           header: ${{ github.job }}
           recreate: true
           message: |
-            👋 Hey there and thank you for opening this pull request!
-            We require pull request titles to follow the [Conventional Commits specification](https://github.com/PrintMakerLab/.github/blob/main/CONTRIBUTING.md#commit)
-            ℹ️ Details:
-            ```
-            ${{ steps.lint_pr_title.outputs.error_message || 'Everything is OK!' }}
-            ```
-     
-      # Delete a previous comment when the issue has been resolved
-      - if: ${{ always() && steps.lint_pr_title.outputs.error_message == null }}
+            ✅ The pull request title is correct.
+
+      - name: Show what is wrong with the title
+        if: ${{ failure() }}
         uses: marocchino/sticky-pull-request-comment@v2.9.0
         with:
           header: ${{ github.job }}
-          delete: true
-          ignore_empty: false
+          recreate: true
+          message: |
+            ❌ The pull request title is not correct.
+            We require pull request titles to follow the [Conventional Commits specification](https://github.com/PrintMakerLab/.github/blob/main/CONTRIBUTING.md#commit)
+            ℹ️ Details:
+            ```
+            ${{ steps.lint_pr_title.outputs.error_message || 'The check failed, see the workflow log.' }}
+            ```
