@@ -4,20 +4,21 @@ on:
   pull_request_target:
     types:
       - opened
-      - reopened
       - edited
-      - synchronize
 
 permissions:
   pull-requests: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # Edits of the description get their own group, so they do not cancel a running title check.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ github.event.action == 'opened' || github.event.changes.title != null }}
   cancel-in-progress: true
 
 jobs:
   title-checker:
     name: Validate
+    # "edited" is also sent when only the description or the base branch changes.
+    if: ${{ github.event.action == 'opened' || github.event.changes.title != null }}
     runs-on: ubuntu-latest
     steps:
       - uses: amannn/action-semantic-pull-request@v6
@@ -53,9 +54,8 @@ jobs:
             "{subject}"
 
       - uses: marocchino/sticky-pull-request-comment@v4.0.2
-        # When the previous step fails, the workflow would stop. By adding this
-        # condition you can continue the execution with the populated error message.
-        if: ${{ !cancelled() }}
+        # Without this condition the job would stop here, because the title check failed.
+        if: ${{ failure() && steps.lint_pr_title.outcome == 'failure' }}
         with:
           header: ${{ github.job }}
           # Removes the previous message first, so there is always one, about the current title.
@@ -65,5 +65,12 @@ jobs:
             We require pull request titles to follow the [Conventional Commits specification](https://github.com/PrintMakerLab/.github/blob/main/CONTRIBUTING.md#commit)
             ℹ️ Details:
             ```
-            ${{ steps.lint_pr_title.outcome == 'success' && 'Everything is OK!' || steps.lint_pr_title.outputs.error_message || 'The check failed, see the workflow log.' }}
+            ${{ steps.lint_pr_title.outputs.error_message || 'The check failed, see the workflow log.' }}
             ```
+
+      - uses: marocchino/sticky-pull-request-comment@v4.0.2
+        # The title is correct: remove the error message of an earlier title.
+        if: ${{ success() }}
+        with:
+          header: ${{ github.job }}
+          delete: true
