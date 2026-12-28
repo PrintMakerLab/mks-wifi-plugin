@@ -1192,6 +1192,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             # A second close would disconnect readyRead again, which raises TypeError
             self._socket = None
 
+    def _log_traffic(self, text: str) -> None:
+        # Every few seconds there is a new line, too much for cura.log unless support needs it
+        stack = Application.getInstance().getGlobalContainerStack()
+        if stack and Constants.DEBUG_LOG in stack.getMetaData():
+            Logger.log("d", text.replace("\r", " ").replace("\n", " "))
+
     def write_socket_data(self):
         if self._socket is None:
             Logger.log("w", "Socket not found") 
@@ -1230,7 +1236,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             if self._print_check_started_at is None:
                 self._print_check_started_at = time.monotonic()
         if self.isSocketInConnectedState():
-            Logger.log("d", "_send_data: %s" % _send_data.replace("\r", " ").replace("\n", " ")) 
+            self._log_traffic("_send_data: %s" % _send_data)
             self._socket.write(_send_data.encode(sys.getfilesystemencoding()))
         self._socket.flush()
 
@@ -1444,7 +1450,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 self._createPrinterList()
             while self._socket.canReadLine():
                 s = (str(self._socket.readLine().data(), encoding=sys.getfilesystemencoding())).replace("\r", "").replace("\n", "")
-                Logger.log("d", "mks recv: " + s)
+                self._log_traffic("mks recv: " + s)
                 self.read_line(s)
         except Exception as e:
             Logger.logException("w", "MKS: error while parsing printer response: %s" % str(e))
