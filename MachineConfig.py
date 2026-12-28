@@ -367,6 +367,24 @@ class MachineConfig(MachineAction):
                 global_container_stack.removeMetaDataEntry(Constants.AUTO_MONITOR_TAB)
 
     @pyqtSlot(result=bool)
+    def isDebugLogEnabled(self) -> bool:
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if global_container_stack:
+            return Constants.DEBUG_LOG in global_container_stack.getMetaData()
+        return False
+
+    @pyqtSlot(str)
+    def setDebugLog(self, is_debug_log_enabled: str) -> None:
+        # Off means the key is absent, so the plugin skips the traffic logging entirely
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if global_container_stack:
+            if is_debug_log_enabled == "true":
+                global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, is_debug_log_enabled)
+            else:
+                global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, None)
+                global_container_stack.removeMetaDataEntry(Constants.DEBUG_LOG)
+
+    @pyqtSlot(result=bool)
     def supportScreenshot(self):
         global_container_stack = Application.getInstance().getGlobalContainerStack()
         if global_container_stack:
