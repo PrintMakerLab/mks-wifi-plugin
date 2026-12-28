@@ -36,11 +36,12 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   seconds while connected, and after a lost connection the timer stops until the user connects
   again. Closing the connection empties the command queue. The timer is stopped during an upload,
   and every way out of an upload must start it again.
-- The known printer state can be old. `M23` with its `M24` is sent only after a new `M997` answer
-  says idle, and is dropped after about 30 seconds without one. An upload asks for a new state
-  first if the last answer is older than 4 seconds, also after a dialog. Collect everything that
-  the upload needs before the wait, because Cura can slice again.
-- `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
+- The known printer state can be old. `M23` with its `M24`, or `M32`, is sent only after a new
+  `M997` answer says idle, and is dropped after about 30 seconds without one. An upload asks for a
+  new state first if the last answer is older than 4 seconds, also after a dialog. Collect
+  everything that the upload needs before the wait, because Cura can slice again.
+- `M20` lists files, `M23` selects a file, `M24` starts printing, `M32` does both, `M997` returns
+  the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
   Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
   case-sensitively, and Qt 6.10 sends them in lowercase, see #422.

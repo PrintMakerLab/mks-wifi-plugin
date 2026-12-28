@@ -57,6 +57,10 @@ STATUS_TIMEOUT = 5000
 # started. Nobody expects it to start much later.
 PRINT_CHECK_TIMEOUT = 30
 
+# M23 selects a file for the M24 after it, M32 selects and starts it. Marlin does M32 even while
+# it prints.
+SELECT_FILE_COMMANDS = ("M23", "M32")
+
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
     version = 3
@@ -727,7 +731,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         dropped = False
         for _ in range(self._command_queue.qsize()):
             command = self._command_queue.get()
-            if self._is_command(command, "M23", "M24"):
+            if self._is_command(command, *SELECT_FILE_COMMANDS, "M24"):
                 Logger.log("w", "Dropped waiting command: %s" % command.strip())
                 dropped = True
             else:
@@ -735,14 +739,14 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         return dropped
 
     def _take_print_start(self) -> list[str]:
-        """Removes M23 and the M24 after it from the queue and returns them. A single M24 resumes
-        a paused print, so it stays in the queue."""
+        """Removes M23 or M32 and the M24 after it from the queue and returns them. A single M24
+        resumes a paused print, so it stays in the queue."""
         start = []
         others = []
         select_found = False
         while not self._command_queue.empty():
             command = self._command_queue.get()
-            if self._is_command(command, "M23"):
+            if self._is_command(command, *SELECT_FILE_COMMANDS):
                 select_found = True
                 start.append(command)
             elif select_found and self._is_command(command, "M24"):
@@ -894,7 +898,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if self.isSocketInConnectedState():
             if isinstance(cmd, str) and self._is_command(cmd, "M26"):
                 self._take_print_start()  # stop must not be followed by a start
-            if isinstance(cmd, str) and self._is_command(cmd, "M23"):
+            if isinstance(cmd, str) and self._is_command(cmd, *SELECT_FILE_COMMANDS):
                 # Only the last chosen file is started, and only after a new status answer
                 self._take_print_start()
                 self._print_check_started_at = None

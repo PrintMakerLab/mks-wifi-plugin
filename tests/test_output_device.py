@@ -1427,3 +1427,50 @@ def test_similar_command_is_not_taken_for_the_start_of_the_selected_file(env):
     env.device.read_line("M997 IDLE")
     env.device.write_socket_data()
     assert env.sent("M23 part.gcode") == env.sent("M24\r\n") == 1
+
+
+# M32 selects and starts a file with one command. Marlin does that even while it prints.
+
+def test_m32_waits_until_the_printer_is_idle(env):
+    env.device.read_line("M997 IDLE")  # an old answer is not enough
+    send_manual_command(env, "m32 !part.gco#")
+    env.device.write_socket_data()
+    assert env.sent("M32") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    env.device.write_socket_data()
+    assert env.sent("M32 !part.gco#") == 1
+
+
+def test_m32_is_dropped_when_the_printer_is_busy(env):
+    send_manual_command(env, "m32 !part.gco#")
+    env.device.write_socket_data()
+    env.device.read_line("M997 PRINTING")
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M32") == 0
+    assert env.device._translations["print_printer_busy"] in env.messages()
+
+
+def test_m26_cancels_a_waiting_m32(env):
+    send_manual_command(env, "m32 !part.gco#")
+    send_manual_command(env, "m26")
+    assert env.commands() == ["M26"]
+
+
+def test_upload_drops_a_waiting_m32(env, send):
+    send_manual_command(env, "m32 !part.gco#")
+    send("other")
+    assert "M32 !part.gco#" not in env.commands()
+    assert env.device._translations["print_command_dropped"] in env.messages()
+
+
+@pytest.mark.parametrize("first, last", [
+    (["m23 a.gcode", "m24"], ["m32 !b.gco#"]),
+    (["m32 !a.gco#"], ["m23 b.gcode", "m24"]),
+])
+def test_only_the_last_file_is_started_with_m23_and_m32(env, first, last):
+    for command in first + last:
+        send_manual_command(env, command)
+    assert [command.lower() for command in env.commands()] == last
