@@ -53,6 +53,10 @@ MAX_STATUS_AGE = 4
 # Milliseconds to wait for a new state. Without an answer the last known state is used.
 STATUS_TIMEOUT = 5000
 
+# Seconds in which the printer has to report that it is idle, otherwise a waiting print is not
+# started. Nobody expects it to start much later.
+PRINT_CHECK_TIMEOUT = 30
+
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
     version = 3
@@ -122,7 +126,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._socket = None
         self._gl = None
         self._command_queue = Queue()
-        self._print_status_requested = False  # M997 was sent while a print waits in the queue
+        # When M997 was first sent for the print that waits in the queue
+        self._print_check_started_at: Optional[float] = None
         self._print_allowed = False  # the answer was "idle"
         self._isPrinting = False
         self._isPause = False
@@ -234,6 +239,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 "Could not connect to the printer. Automatic reconnection is turned off."),
             "print_printer_busy": catalog.i18nc(
                 "@info:status", "The print was not started, because the printer is busy."),
+            "print_printer_not_ready": catalog.i18nc(
+                "@info:status",
+                "The print was not started, because the printer did not report that it is ready."),
             "gcode_prepare": catalog.i18nc("@warning:status", "Please prepare G-code before exporting."),
             "connected": catalog.i18nc("@info:status", "TFT Connect succeed"),
             "error_1": catalog.i18nc("@info:status", "Error: Command can not send"),
@@ -745,14 +753,18 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._command_queue.put(command)
         return start
 
+    def _is_print_check_expired(self) -> bool:
+        return (self._print_check_started_at is not None
+                and time.monotonic() - self._print_check_started_at >= PRINT_CHECK_TIMEOUT)
+
     def _check_waiting_print(self) -> None:
         """Decides with a new status answer if the waiting print may start. The known state can be
         old, and somebody may have started a print on the screen of the printer."""
-        if not self._print_status_requested:
+        if self._print_check_started_at is None:
             return
         self._print_allowed = not self.isBusy()
         if self.isBusy():
-            self._print_status_requested = False
+            self._print_check_started_at = None
             if self._take_print_start():
                 Logger.log("w", "The printer is busy, dropped the waiting print command")
                 self._show_separate_message("print_printer_busy")
@@ -870,7 +882,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             if isinstance(cmd, str) and cmd.startswith("M23"):
                 # Only the last chosen file is started, and only after a new status answer
                 self._take_print_start()
-                self._print_status_requested = False
+                self._print_check_started_at = None
                 self._print_allowed = False
             if isinstance(cmd, str):
                 self._command_queue.put(cmd + "\r\n")
@@ -1145,12 +1157,18 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             return
         print_start = self._take_print_start()
         print_waits = bool(print_start) and not self._print_allowed
+        if print_waits and self._is_print_check_expired():
+            Logger.log("w", "The printer did not report idle, dropped the waiting print command")
+            self._print_check_started_at = None
+            self._show_separate_message("print_printer_not_ready")
+            print_start = []
+            print_waits = False
         request_status = print_waits or not (print_start or self._command_queue.qsize())
         _send_data = "M105\r\nM997\r\n" if request_status else ""
         if print_start and not print_waits:
             for command in print_start:
                 self._socket.write(command.encode(sys.getfilesystemencoding()))
-            self._print_status_requested = False
+            self._print_check_started_at = None
         if self.isBusy():
             _send_data += "M994\r\nM992\r\nM27\r\n"
         while self._command_queue.qsize() > 0:
@@ -1166,7 +1184,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if print_waits:
             for command in print_start:
                 self._command_queue.put(command)
-            self._print_status_requested = True
+            if self._print_check_started_at is None:
+                self._print_check_started_at = time.monotonic()
         if self.isSocketInConnectedState():
             Logger.log("d", "_send_data: %s" % _send_data.replace("\r", " ").replace("\n", " ")) 
             self._socket.write(_send_data.encode(sys.getfilesystemencoding()))

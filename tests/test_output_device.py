@@ -1141,3 +1141,48 @@ def test_gcode_is_released_when_the_waiting_upload_is_cancelled(old_status):
     env.device.disconnect()
     assert env.device._waiting_upload is None
     assert env.device._gcode is None
+
+
+NOT_READY = ("The print was not started, because the printer did not report that it is ready.")
+
+
+def tick(env, seconds, answer=None):
+    """Lets the timer run every 2 seconds, the printer may answer every time"""
+    for _ in range(seconds // 2):
+        env.now += 2
+        env.device._update()
+        if answer:
+            env.device.read_line(answer)
+
+
+@pytest.mark.parametrize("answer", [None, "M997 HOMING"])
+def test_print_does_not_wait_forever(env, start_print, answer):
+    start_print()
+    tick(env, 28, answer)
+    assert env.device._update_timer.interval() == 2000
+    assert env.commands() == ["M23 a.gcode", "M24"]
+    assert NOT_READY not in env.messages()
+    tick(env, 8, answer)
+    assert env.commands() == []
+    assert env.messages().count(NOT_READY) == 1
+    tick(env, 4, "M997 IDLE")
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.device._update_timer.interval() == 60000
+
+
+def test_print_starts_with_an_idle_answer_just_before_the_limit(env, start_print):
+    start_print()
+    tick(env, 30)
+    env.device.read_line("M997 IDLE")
+    env.now += 5  # the next tick is late
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 1
+    assert NOT_READY not in env.messages()
+
+
+def test_waiting_time_of_a_new_print_starts_again(env, start_print):
+    start_print()
+    tick(env, 28)
+    env.device.printSDFiles("", "", "b.gcode")
+    tick(env, 20)
+    assert env.commands() == ["M23 b.gcode", "M24"]
