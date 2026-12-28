@@ -52,27 +52,18 @@ jobs:
             Current summary: 
             "{subject}"
 
-      # Both messages have the same header, and "recreate" removes the previous one first. So the
-      # pull request always has one message, about the current title.
-      - name: Show that the title is correct
-        if: ${{ success() }}
-        uses: marocchino/sticky-pull-request-comment@v2.9.0
+      - uses: marocchino/sticky-pull-request-comment@v2.9.0
+        # When the previous step fails, the workflow would stop. By adding this
+        # condition you can continue the execution with the populated error message.
+        if: ${{ !cancelled() }}
         with:
           header: ${{ github.job }}
+          # Removes the previous message first, so there is always one, about the current title.
           recreate: true
           message: |
-            ✅ The pull request title is correct.
-
-      - name: Show what is wrong with the title
-        if: ${{ failure() }}
-        uses: marocchino/sticky-pull-request-comment@v2.9.0
-        with:
-          header: ${{ github.job }}
-          recreate: true
-          message: |
-            ❌ The pull request title is not correct.
+            👋 Hey there and thank you for opening this pull request!
             We require pull request titles to follow the [Conventional Commits specification](https://github.com/PrintMakerLab/.github/blob/main/CONTRIBUTING.md#commit)
             ℹ️ Details:
             ```
-            ${{ steps.lint_pr_title.outputs.error_message || 'The check failed, see the workflow log.' }}
+            ${{ steps.lint_pr_title.outcome == 'success' && 'Everything is OK!' || steps.lint_pr_title.outputs.error_message || 'The check failed, see the workflow log.' }}
             ```
