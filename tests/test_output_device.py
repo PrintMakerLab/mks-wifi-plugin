@@ -1251,3 +1251,20 @@ def test_file_dialog_does_not_open_while_an_upload_waits(old_status):
     env.module.QFileDialog.getOpenFileName.reset_mock()
     env.device.selectFileToUplload()
     env.module.QFileDialog.getOpenFileName.assert_not_called()
+
+
+# -- stopping, resuming and file names that look like commands -----------------
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_stop_cancels_a_waiting_print(env, start_print, confirmed):
+    start_print()
+    env.device._update()
+    if confirmed:
+        env.device.read_line("M997 IDLE")
+    env.device.cancelPrint()
+    assert "M23 a.gcode" not in env.commands()
+    env.device._update()
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M26") == 1
+    assert env.sent("M23") == env.sent("M24") == 0

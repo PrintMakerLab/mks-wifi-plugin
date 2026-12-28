@@ -877,6 +877,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
+            if isinstance(cmd, str) and cmd.startswith("M26"):
+                self._take_print_start()  # stop must not be followed by a start
             if isinstance(cmd, str) and cmd.startswith("M23"):
                 # Only the last chosen file is started, and only after a new status answer
                 self._take_print_start()
