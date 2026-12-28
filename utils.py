@@ -31,7 +31,13 @@ def format_manual_command(command: str) -> str:
     # All digits are matched, so that M300 is not taken for M30
     match = re.match(r"[A-Za-z]\d+", command)
     if match and match.group().upper() in CASE_SENSITIVE_COMMANDS:
-        return match.group().upper() + command[match.end():]
+        name, text = match.group().upper(), command[match.end():]
+        if name == "M32" and "!" in text:
+            # The parameters are before the "!". A printer that ignores a lower case s60 starts
+            # the print at the beginning of the file.
+            parameters, path = text.split("!", 1)
+            text = parameters.upper() + "!" + path
+        return name + text
     # Not every command keeps its case: many printers do not understand lower case parameters
     return command.upper()
 
