@@ -52,6 +52,7 @@ class MKSUploader:
         self._log = logger or (lambda level, msg: None)
         self._cancel = threading.Event()
         self._conn = None
+        self._sock = None  # the connection forgets its socket before the answer is read
         self._thread = None
 
     @staticmethod
@@ -89,17 +90,15 @@ class MKSUploader:
 
     def cancel(self):
         self._cancel.set()
-        conn = self._conn
-        if conn is not None:
+        sock = self._sock
+        if sock is not None:
             # shutdown() wakes up a send()/recv() blocked in the worker thread
             # immediately. The worker closes the connection itself: closing it here
             # as well could leave the worker waiting until the 10 s timeout.
-            sock = getattr(conn, "sock", None)
-            if sock is not None:
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def join(self, timeout=None):
         if self._thread:
@@ -117,6 +116,10 @@ class MKSUploader:
         if self._on_finished:
             self._dispatch(self._on_finished, result, status, detail)
 
+    def _raise_if_cancelled(self):
+        if self._cancel.is_set():
+            raise ConnectionAbortedError("cancelled by user")
+
     def _run(self):
         total = len(self._data)
         path = self.build_path(self._filename)
@@ -126,24 +129,21 @@ class MKSUploader:
         next_log_pct = 25
         try:
             self._conn = http.client.HTTPConnection(self._host, self._port, timeout=CONNECT_TIMEOUT)
+            self._conn.connect()
+            self._sock = self._conn.sock
+            self._raise_if_cancelled()
             self._conn.putrequest("POST", path, skip_accept_encoding=True)
             self._conn.putheader("Accept", "*/*")
             self._conn.putheader("Content-Type", "application/octet-stream")
             self._conn.putheader("Content-Length", str(total))
             self._conn.putheader("Connection", "close")
             self._conn.endheaders()
-            if self._cancel.wait(HEADER_BODY_PAUSE):
-                self._finish(UploadResult.CANCELLED, None, "cancelled by user")
-                self._close()
-                return
+            self._cancel.wait(HEADER_BODY_PAUSE)
 
             last_report = 0.0
             view = memoryview(self._data)
             while sent < total:
-                if self._cancel.is_set():
-                    self._finish(UploadResult.CANCELLED, None, "cancelled by user")
-                    self._close()
-                    return
+                self._raise_if_cancelled()
                 chunk = view[sent:sent + CHUNK_SIZE]
                 self._conn.send(chunk)
                 sent += len(chunk)
@@ -174,6 +174,7 @@ class MKSUploader:
             t_body = time.monotonic()
             response = self._conn.getresponse()
             body = response.read(512)
+            self._raise_if_cancelled()
             status = response.status
             detail = body.decode("utf-8", "replace").strip()
             self._log("d", "MKS upload: answer after %.1fs: HTTP %s %s, headers=%s, body=%r"
@@ -201,6 +202,7 @@ class MKSUploader:
             self._close()
 
     def _close(self):
+        self._sock = None
         conn, self._conn = self._conn, None
         if conn is not None:
             try:

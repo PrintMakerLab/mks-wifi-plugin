@@ -32,7 +32,7 @@ def load_module():
     stubs["UM.i18n"].i18nCatalog.return_value.i18nc.side_effect = lambda context, text: text
     stubs["UM.Signal"].signalemitter = lambda cls: cls
     stubs["UM.Message"].Message = MagicMock(side_effect=lambda *args, **kwargs: MagicMock())
-    stubs["cura.PrinterOutput.NetworkedPrinterOutputDevice"].NetworkedPrinterOutputDevice = type("Base", (), {})
+    stubs["cura.PrinterOutput.NetworkedPrinterOutputDevice"].NetworkedPrinterOutputDevice = FakeBaseDevice
     stubs["PyQt6.QtWidgets"].QDialog = type("QDialog", (), {})
     for decorator in ("pyqtSlot", "pyqtProperty"):
         setattr(stubs["PyQt6.QtCore"], decorator, lambda *args, **kwargs: lambda func: func)
@@ -45,9 +45,27 @@ def load_module():
         return importlib.import_module(PACKAGE + ".MKSOutputDevice")
 
 
+class FakeBaseDevice:
+    def __init__(self, **kwargs):
+        self.writeStarted = MagicMock()
+        self.setInformation = MagicMock()
+
+    def _ignore(self, *args):
+        pass
+
+    setPriority = setName = setShortDescription = setDescription = setIconName = setConnectionText = _ignore
+
+
 class FakeTimer:
     def __init__(self, active):
         self.active = active
+        self.timeout = MagicMock()
+
+    def setInterval(self, interval):
+        pass
+
+    def setSingleShot(self, single_shot):
+        pass
 
     def start(self):
         self.active = True
@@ -63,6 +81,7 @@ class Env:
         self.tmp_path = tmp_path
         self.module = load_module()
         self.metadata = {}
+        self.now = 1000
         self.uploads = []
         self.dialogs = []
         self.dialog_replies = []
@@ -98,35 +117,17 @@ class Env:
         self.module.CuraApplication.getInstance.return_value = self.app
         # Every look at the clock is a second later, so processEvents() always runs
         clock = iter(range(10 ** 9))
-        self.module.time = MagicMock(time=lambda: next(clock))
+        self.module.time = MagicMock(time=lambda: next(clock), monotonic=lambda: self.now)
 
-        device = self.device = object.__new__(self.module.MKSOutputDevice)
-        device.init_translations()
-        device._application = self.app
-        device._address = "127.0.0.1"
-        device._port = 8080
+        self.module.QTimer = lambda: FakeTimer(active=False)
+
+        # The real __init__ is used, so a missing attribute is noticed
+        device = self.device = self.module.MKSOutputDevice("mks:127.0.0.1", "127.0.0.1", {})
         device._socket = MagicMock()
-        device._connection_state = None
-        device._key = "mks:127.0.0.1"
-        device._sdFileList = False
-        device._command_queue = Queue()
-        device._update_timer = FakeTimer(active=True)
-        device._preheat_timer = FakeTimer(active=False)
-        device._isPrinting = device._isPause = device._isSending = device._ischanging = False
-        device._gcode = None
-        device._uploadpath = ""
-        device.sdFiles = []
-        device._uploader = None
-        device._upload_generation = 0
-        device._upload_failed_at = None
-        device._file_list_needed = False
-        device._printers = [MagicMock()]
-        device.printers = device._printers
-        device._last_file_name = None
-        device._progress_message = device._error_message = device._exception_message = None
-        device.writeStarted = MagicMock()
-        device.setInformation = MagicMock()
-        device.isSocketInConnectedState = lambda: True
+        device._printers = device.printers = [MagicMock()]
+        device._update_timer.start()
+        self.connected = True
+        device.isSocketInConnectedState = lambda: self.connected
         device.show_dialog = self._show_dialog
 
     def _show_dialog(self, filename, label, title):
@@ -249,6 +250,11 @@ def test_file_list_is_loaded_when_the_printer_becomes_idle(env, busy_state):
     assert env.sent("M20") == 1
 
 
+def test_file_list_is_not_requested_again_without_need(env):
+    env.device.read_line("M997 IDLE")
+    assert env.commands() == []
+
+
 def test_file_list_requested_while_busy_is_loaded_later(env):
     env.device.read_line("M997 PRINTING")
     env.device.refreshSDFiles()
@@ -297,7 +303,7 @@ def test_failure_reported_by_the_printer_stops_the_upload(env, send):
     env.device.read_line("Upload failed")
     assert env.uploads[0].cancelled
     env.uploads[0].finish()  # late answer
-    assert env.commands() == []
+    assert env.commands() == ["M20"]
     send("b")
     assert env.names() == ["a.gcode", "b.gcode"]
 
@@ -352,9 +358,46 @@ def test_error_is_not_ignored_long_after_a_cancelled_upload(env, send):
     send("a")
     env.device._cancelSendGcode(None, None)
     send("b")
-    env.device._upload_failed_at -= 60
+    env.now += 60
     env.device.read_line("Upload failed")
     assert env.uploads[1].cancelled
+
+
+def test_error_after_a_cancelled_upload_makes_the_next_one_unconfirmed(env, send):
+    # The error may be about the current file, and the module confirms an upload
+    # before the file is written to the SD card.
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.device._cancelSendGcode(None, None)
+    send("b")
+    env.device.read_line("Upload failed")
+    env.uploads[1].finish()
+    assert env.commands() == ["M20"]
+    assert env.messages()[-1].startswith("The printer did not confirm")
+    send("c")
+    env.uploads[2].finish()
+    assert "M23 c.gcode" in env.commands()
+
+
+def test_error_after_an_unconfirmed_upload_does_not_stop_the_next_one(env, send):
+    send("a")
+    env.uploads[0].finish("ok_no_response")
+    send("b")
+    env.device.read_line("Upload failed")
+    assert not env.uploads[1].cancelled
+
+
+@pytest.mark.parametrize("cancel_first", [False, True])
+def test_error_after_a_confirmed_upload_stops_the_print(env, send, cancel_first):
+    env.metadata[AUTO_PRINT] = "true"
+    if cancel_first:
+        send("a")
+        env.device._cancelSendGcode(None, None)
+    send("b")
+    env.uploads[-1].finish()
+    env.device.read_line("Upload failed")
+    assert set(env.commands()) == {"M20"}
+    assert env.messages()[-1].startswith("Send file to printer failed")
 
 
 def test_user_is_told_when_a_disconnect_stops_the_upload(env, send):
@@ -406,8 +449,28 @@ def test_waiting_print_command_is_dropped_by_the_next_upload(env, send):
     send("a")
     env.uploads[0].finish()
     send("b")
+    assert "The waiting print command was cancelled, because a new upload was started." in env.messages()
     env.device._cancelSendGcode(None, None)
     assert env.commands() == ["M20"]
+
+
+def test_unreadable_file_does_not_drop_the_waiting_print_command(env):
+    env.metadata[AUTO_PRINT] = "true"
+    env.print_job("a")
+    env.uploads[0].finish()
+    env.module.QFileDialog.getOpenFileName.return_value = ((env.tmp_path / "missing.gcode").as_posix(), "")
+    env.device.selectFileToUplload()
+    assert env.commands() == ["M20", "M23 a.gcode", "M24"]
+    assert env.device._update_timer.active
+
+
+def test_user_is_told_when_the_print_cannot_be_started(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.connected = False
+    env.uploads[0].finish()
+    assert env.commands() == []
+    assert env.messages()[-1] == "The file was sent, but the print could not be started: no connection to the printer."
 
 
 # -- 5. cancelling while the file is still being prepared ---------------------

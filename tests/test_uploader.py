@@ -8,6 +8,8 @@ import socket
 import threading
 import time
 
+import http.client
+
 from MKSUploader import MKSUploader, UploadResult
 
 DATA = ("G1 X10 Y10 ; test\n" * 50000).encode()  # ~900 KB
@@ -42,15 +44,24 @@ def start_fake_module(mode, store):
             "err1": b'HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{"err":1}',
             "plain200": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
             "garbage": b"OK\r\n",
+            "stalled_answer": b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 9\r\n\r\n",
             "500": b"HTTP/1.1 500 Error\r\nContent-Length: 4\r\n\r\nfail",
         }
         if mode in answers:
             conn.sendall(answers[mode])
+        if mode == "stalled_answer":
+            time.sleep(6)
         conn.close()
         srv.close()
 
     threading.Thread(target=run, daemon=True).start()
     return srv.getsockname()[1]
+
+
+def assert_closed(uploader):
+    uploader.join(5)
+    assert not uploader._thread.is_alive()
+    assert uploader._conn is None and uploader._sock is None
 
 
 def upload(mode, data=DATA, filename="test.gcode", cancel_after=None):
@@ -71,6 +82,7 @@ def upload(mode, data=DATA, filename="test.gcode", cancel_after=None):
         time.sleep(cancel_after)
         uploader.cancel()
     assert done.wait(15), "upload did not finish"
+    assert_closed(uploader)
     return result, store, progress
 
 
@@ -128,6 +140,48 @@ def test_upload_http_error():
 def test_upload_cancel():
     result, _, _ = upload("slow", data=DATA * 4, cancel_after=0.3)
     assert result["result"] == UploadResult.CANCELLED
+
+
+def test_cancel_while_waiting_for_the_answer_is_immediate():
+    started = time.monotonic()
+    result, _, _ = upload("stalled_answer", data=b"G28", cancel_after=0.7)
+    assert result["result"] == UploadResult.CANCELLED
+    assert time.monotonic() - started < 3
+
+
+def test_cancel_before_the_body_is_sent():
+    result, store, _ = upload("ok", cancel_after=0.05)
+    assert result["result"] == UploadResult.CANCELLED
+
+
+def test_cancel_while_connecting_sends_nothing(monkeypatch):
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    connecting, go_on, done = threading.Event(), threading.Event(), threading.Event()
+    original_connect = http.client.HTTPConnection.connect
+
+    def slow_connect(connection):
+        connecting.set()
+        go_on.wait(5)
+        original_connect(connection)
+
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", slow_connect)
+    results = []
+    uploader = MKSUploader("127.0.0.1", "x.gcode", b"abc", dispatch=lambda func, *args: func(*args),
+                           on_finished=lambda res, *_: (results.append(res), done.set()), port=srv.getsockname()[1])
+    uploader.start()
+    assert connecting.wait(5)
+    uploader.cancel()
+    go_on.set()
+    assert done.wait(5)
+    assert results == [UploadResult.CANCELLED]
+    conn, _ = srv.accept()
+    conn.settimeout(5)
+    assert conn.recv(100) == b""
+    conn.close()
+    srv.close()
+    assert_closed(uploader)
 
 
 def test_upload_connection_refused():

@@ -1,7 +1,8 @@
 # Copyright (c) 2026
 # MKS Plugin is released under the terms of the AGPLv3 or higher.
 
-# Lets the unit tests run without Cura, see tests/test_utils.py
+# Lets the unit tests run without Cura. This folder must not have an __init__.py,
+# otherwise pytest imports the __init__.py of the plugin as well.
 
 import importlib.util
 import os
@@ -15,7 +16,7 @@ if importlib.util.find_spec("UM") is None:
     sys.modules["UM.Logger"] = MagicMock()
 
 
-PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class PluginRootCollector:
@@ -24,11 +25,11 @@ class PluginRootCollector:
 
     @staticmethod
     def pytest_collect_directory(path, parent):
-        if str(path) == PLUGIN_ROOT:
+        if os.path.samefile(path, PLUGIN_ROOT):
             return pytest.Dir.from_parent(parent, path=path)
         return None
 
 
 def pytest_configure(config):
-    # Hooks defined directly in this file are not used for the folder it is in
+    # Hooks defined directly in this file are not used for the plugin folder
     config.pluginmanager.register(PluginRootCollector())
