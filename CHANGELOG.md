@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0](https://github.com/PrintMakerLab/mks-wifi-plugin/compare/1.4.5...1.5.0) (2026-12-28)
+
+
+### New
+
+* add a setting to log the printer communication ([#443](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/443)) (@Jeredian) ([19560be](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/19560be58038e59f033953ef4a3dbaff96585391))
+* add connection update interval to the settings ([#435](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/435)) (@Jeredian) ([319dcac](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/319dcac7321e35491cb6b17c115d9e38e58f04d7))
+* add webcam experimental feature ([#410](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/410)) (@BigIskander) ([32c7978](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/32c7978f8122013a215897d8ff78da886ef29a69))
+
+
+### Bug Fixes
+
+* connect to the printer without the system proxy ([#437](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/437)) (@Jeredian) ([ece03ea](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/ece03ea9ffb6a3562cc430b45808c5e1b8e5e020))
+* do not start the G-code with an empty line ([#434](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/434)) (@Jeredian) ([67f8ed0](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/67f8ed0b5a2b37d1b2376d1cce323f223a884bec))
+* keep the case of file names in manual commands ([#438](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/438)) (@Jeredian) ([b7ec567](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/b7ec567cda3c63742637642d2583f86bee6b2e15))
+* prevent overwriting files and hidden uploads ([#432](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/432)) (@Jeredian) ([3cd1ac7](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/3cd1ac7eeebb2b2547f045ccb63a88202cd0ef7c))
+* upload fails in Cura 5.14 (Qt 6.10), use raw HTTP upload ([#424](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/424)) ([@buzze77](https://github.com/buzze77)) ([d172c0d](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/d172c0d7d4838053062f92620cb96e5587518742))
+
+
+### Maintenance
+
+* bump plugin version to next develop ([#408](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/408)) (@Jeredian) ([eec2f06](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/eec2f06b61bc483f81ef4d16c9ca4b7bcf6cefdd))
+* comment on the pull request title only when it is wrong ([#445](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/445)) (@Jeredian) ([6dfcd90](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/6dfcd903f176df60b0b790255944ae94902cd85a))
+* create translation pull requests with the bot token ([#429](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/429)) (@Jeredian) ([15d2c15](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/15d2c15e57fdfe6b1bfe6cd8f3bf1036991f3a91))
+* fix the token of the label bot ([#446](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/446)) (@Jeredian) ([e631513](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/e631513aeb28bb6cde7d66ef0695b8719bc7b5c6))
+* improve the workflows and the package build ([#442](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/442)) (@Jeredian) ([57f206f](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/57f206f3367bff5d746a1466c5fd3ba48a8b4738))
+* link the release in pull request comments ([#441](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/441)) (@Jeredian) ([ecf2354](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/ecf2354235a3c9a8d8f5757b1e2d8e524255634e))
+* release with release please ([#439](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/439)) (@Jeredian) ([774cd1c](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/774cd1cc11466c0d77a74f3e0384c6600c449d3d))
+* update translations ([#431](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/431)) ([@printmakerlab-bot](https://github.com/printmakerlab-bot)[bot]) ([d1cc7b1](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/d1cc7b1d655982a72793b7dc50ec398cea78d505))
+* update workflows ([#411](https://github.com/PrintMakerLab/mks-wifi-plugin/issues/411)) (@Jeredian) ([e405e32](https://github.com/PrintMakerLab/mks-wifi-plugin/commit/e405e323a53536f2b85952dfa0f8c299224eb0b6))
+
 ## [1.4.5](https://github.com/PrintMakerLab/draft-repository/compare/1.4.4...1.4.5) - 2024-02-21
 
 # What's Changed
