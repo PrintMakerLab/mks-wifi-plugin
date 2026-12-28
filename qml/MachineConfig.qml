@@ -173,7 +173,7 @@ Cura.MachineAction {
                     Cura.ScrollView {
                         id: objectListContainer
                         width: parent.width
-                        height: networkUpperBlock.height - wifiSupportRow.height - printerControlRaw.height - printerConnectRaw.height - UM.Theme.getSize("default_margin").width * 3
+                        height: networkUpperBlock.height - wifiSupportRow.height - printerControlRaw.height - updateIntervalRow.height - printerConnectRaw.height - UM.Theme.getSize("default_margin").width * 4
 
                         enabled: mksWifiSupport.checked;
 
@@ -228,6 +228,48 @@ Cura.MachineAction {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    Row {
+                        id: updateIntervalRow
+                        anchors
+                        {
+                            left: parent.left
+                            right: parent.right
+                        }
+
+                        UM.Label {
+                            width: Math.round(parent.width * 0.5)
+                            height: Math.max(updateIntervalInput.height, implicitHeight)
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            text: catalog.i18nc("@label", "Connection update interval in seconds (1..60, 2 by default, -1 to turn off automatic reconnection)")
+
+                            enabled: mksWifiSupport.checked
+                        }
+                        Cura.TextField {
+                            id: updateIntervalInput
+                            width: Math.round(parent.width * 0.5) - UM.Theme.getSize("default_margin").width
+                            maximumLength: 2
+                            validator: RegularExpressionValidator
+                            {
+                                regularExpression: /^(?:-1|[1-9]|[1-5][0-9]|60)$/
+                            }
+
+                            text: manager.getUpdateInterval()
+
+                            onEditingFinished: {
+                                manager.setUpdateInterval(updateIntervalInput.text)
+                            }
+                            // Qt does not report the end of editing for an invalid text
+                            onActiveFocusChanged: {
+                                if (!activeFocus && !acceptableInput) {
+                                    text = manager.getUpdateInterval()
+                                }
+                            }
+
+                            enabled: mksWifiSupport.checked
                         }
                     }
 
