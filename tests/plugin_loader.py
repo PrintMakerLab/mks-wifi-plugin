@@ -39,6 +39,8 @@ def load_plugin_module(name: str) -> types.ModuleType:
     stubs["UM.OutputDevice.OutputDevicePlugin"].OutputDevicePlugin = type(
         "OutputDevicePlugin", (), {})
     stubs["cura.MachineAction"].MachineAction = FakeMachineAction
+    stubs["cura.PrinterOutput.GenericOutputController"].GenericOutputController = (
+        FakeOutputController)
     for decorator in ("pyqtSlot", "pyqtProperty"):
         setattr(stubs["PyQt6.QtCore"], decorator, lambda *args, **kwargs: lambda func: func)
 
@@ -53,6 +55,14 @@ def load_plugin_module(name: str) -> types.ModuleType:
 class FakeMachineAction:
     def __init__(self, key: str, label: str) -> None:
         pass
+
+
+class FakeOutputController:
+    def __init__(self, output_device) -> None:
+        self._output_device = output_device
+
+    def sendRawCommand(self, printer, command: str) -> None:
+        self._output_device.sendCommand(command.upper())  # as Cura does
 
 
 class FakeBaseDevice:

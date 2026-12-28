@@ -12,7 +12,6 @@ from cura.CuraApplication import CuraApplication
 from cura.PrinterOutput.NetworkedPrinterOutputDevice import NetworkedPrinterOutputDevice
 from cura.PrinterOutput.Models.PrinterOutputModel import PrinterOutputModel
 from cura.PrinterOutput.Models.PrintJobOutputModel import PrintJobOutputModel
-from cura.PrinterOutput.GenericOutputController import GenericOutputController
 from cura.Machines.ContainerTree import ContainerTree
 
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -31,6 +30,7 @@ import sys
 from UM.Resources import Resources
 from . import Constants, MKSDialog
 from . import utils
+from .MKSOutputController import MKSOutputController
 from .MKSUploader import MKSUploader, UploadResult
 
 Resources.addSearchPath(
@@ -191,7 +191,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._preheat_timer.setSingleShot(True)
         self._preheat_timer.timeout.connect(self.cancelPreheatBed)
         self._exception_message = None
-        self._output_controller = GenericOutputController(self)
+        self._output_controller = MKSOutputController(self)
         self._number_of_extruders = CuraApplication.getInstance(
         ).getGlobalContainerStack().getProperty("machine_extruder_count",
                                                 "value")

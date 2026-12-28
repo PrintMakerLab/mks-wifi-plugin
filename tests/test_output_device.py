@@ -1363,3 +1363,31 @@ def test_printer_is_reached_without_a_proxy(env, open_connection):
     proxy = env.module.QNetworkProxy
     proxy.assert_called_once_with(proxy.ProxyType.NoProxy)
     socket.setProxy.assert_called_once_with(proxy.return_value)
+
+
+# -- commands typed on the monitor page ----------------------------------------
+
+def send_manual_command(env, command):
+    """What Cura does with a command typed on the monitor page"""
+    env.device._output_controller.sendRawCommand(env.device.printers[0], command)
+
+
+def test_manual_command_keeps_the_case_of_the_file_name(env):
+    send_manual_command(env, "m30 1:/part.gcode")
+    assert env.commands() == ["M30 1:/part.gcode"]
+
+
+def test_other_manual_commands_are_sent_in_upper_case(env):
+    send_manual_command(env, "g28 x")
+    assert env.commands() == ["G28 X"]
+
+
+def test_manual_print_start_waits_until_the_printer_is_idle(env):
+    env.device.read_line("M997 IDLE")
+    send_manual_command(env, " m23 part.gcode")
+    send_manual_command(env, "m24")
+    env.device.write_socket_data()
+    assert env.sent("M23") == env.sent("M24") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24") == 1
