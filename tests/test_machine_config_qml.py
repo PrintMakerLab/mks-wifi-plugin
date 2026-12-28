@@ -98,3 +98,15 @@ def test_typed_interval_is_saved_when_the_window_closes():
     handler = qml_block(field.split("Window.onVisibilityChanged: ", 1)[1])
     condition = handler.index("if (Window.visibility == Window.Hidden && acceptableInput)")
     assert handler.index("manager.setUpdateInterval(updateIntervalInput.text)") > condition
+
+
+def test_debug_log_checkbox_shows_and_saves_the_setting():
+    row = QML[:QML.index("id: debugLog")].rsplit("Row {", 1)[1]
+    assert 'catalog.i18nc("@label", "Log printer communication (for troubleshooting)")' in row
+    assert "enabled: mksSupport.checked" in row  # the label
+
+    checkbox = QML[QML.rindex("UM.CheckBox {", 0, QML.index("id: debugLog")):]
+    checkbox = checkbox[:checkbox.index("Row {")]
+    assert "checked: manager.isDebugLogEnabled()" in checkbox
+    assert "manager.setDebugLog(debugLog.checked)" in checkbox
+    assert "enabled: mksSupport.checked" in checkbox
