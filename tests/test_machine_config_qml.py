@@ -33,3 +33,31 @@ def test_field_accepts_only_valid_intervals(text):
     pattern = re.search(r"regularExpression: /(.+)/", field).group(1)
     valid = str(utils.parse_update_interval(text)) == text
     assert bool(re.fullmatch(pattern, text)) == valid
+
+
+def qml_block(start: str) -> str:
+    """The text from the start up to the bracket that closes its first block"""
+    text = QML[QML.index(start):]
+    depth = 0
+    for position, character in enumerate(text):
+        depth += {"{": 1, "}": -1}.get(character, 0)
+        if character == "}" and depth == 0:
+            return text[:position + 1]
+    raise AssertionError("No complete block after " + start)
+
+
+def test_disconnect_stays_possible_while_the_plugin_reconnects():
+    # Clicking Disconnect ends the editing of the interval. That reconnects, and the device is
+    # gone before the mouse button is released. A disabled button would lose the click.
+    enabled = qml_block(QML[QML.index("id: disconnectbtn"):].split("enabled: ", 1)[1])
+    assert ("connectedDevice == null || connectedDevice.address == base.selectedPrinter"
+            in enabled)
+    assert "return manager.getCurrentAddress() == base.selectedPrinter" in enabled
+
+
+def test_disconnect_button_is_updated_after_connect_and_disconnect():
+    # getCurrentAddress() does not tell QML about a change
+    enabled = qml_block(QML[QML.index("id: disconnectbtn"):].split("enabled: ", 1)[1])
+    assert "base.connectionChanges" in enabled
+    for function in ("connectPrinter", "disconnectPrinter"):
+        assert "base.connectionChanges++" in qml_block("function %s()" % function)

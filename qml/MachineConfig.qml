@@ -22,9 +22,13 @@ Cura.MachineAction {
     property var printerSupportScreenshots: manager.supportScreenshot()
     property var printerScreenshotSizesList: manager.getScreenshotOptions()
 
+    // manager.getCurrentAddress() has no notify signal, bindings that use it read this as well
+    property int connectionChanges: 0
+
     function connectPrinter() {
         if(base.selectedPrinter) {
             manager.mks_connect_printer(base.selectedPrinter);
+            base.connectionChanges++;
             completed();
         }
     }
@@ -34,6 +38,7 @@ Cura.MachineAction {
             if(manager.getCurrentAddress() == base.selectedPrinter)
             {
                 manager.mks_disconnect_printer(base.selectedPrinter);
+                base.connectionChanges++;
                 completed();
             }
         }
@@ -312,11 +317,10 @@ Cura.MachineAction {
                                 if (!mksWifiSupport.checked) {
                                     return false
                                 }
-                                if (base.selectedPrinter) {
-                                    if (connectedDevice != null) {
-                                        if (connectedDevice.address == base.selectedPrinter) {
-                                            return true
-                                        }
+                                if (base.selectedPrinter && base.connectionChanges >= 0) {
+                                    // The device is gone for a moment while the plugin reconnects
+                                    if (connectedDevice == null || connectedDevice.address == base.selectedPrinter) {
+                                        return manager.getCurrentAddress() == base.selectedPrinter
                                     }
                                 }
                                 return false
