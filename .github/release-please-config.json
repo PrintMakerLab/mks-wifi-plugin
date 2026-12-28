@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": false,
+  "group-pull-request-title-pattern": "chore: release ${branch}",
+  "signoff": "Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>",
+  "extra-label": "pull request: maintenance",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-v-in-tag": false,
+      "include-v-in-release-name": false,
+      "include-component-in-tag": false,
+      "include-commit-authors": true,
+      "extra-files": [
+        { "type": "json", "path": "plugin.json", "jsonpath": "$.version" }
+      ],
+      "changelog-sections": [
+        { "type": "feat", "section": "New" },
+        { "type": "fix", "section": "Bug Fixes" },
+        { "type": "perf", "section": "Performance" },
+        { "type": "revert", "section": "Reverts" },
+        { "type": "translation", "section": "Maintenance" },
+        { "type": "refactor", "section": "Maintenance" },
+        { "type": "build", "section": "Maintenance" },
+        { "type": "ci", "section": "Maintenance" },
+        { "type": "test", "section": "Maintenance" },
+        { "type": "chore", "section": "Maintenance" },
+        { "type": "docs", "section": "Documentation" }
+      ]
+    }
+  }
+}

@@ -4,20 +4,37 @@ on:
   push:
     tags:
       - "*.*.*"
+  # Used by release.yml for pre-releases.
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag of an existing release"
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   create-curapackages:
     name: "New Release"
     runs-on: "ubuntu-latest"
+    env:
+      RELEASE_VERSION: ${{ inputs.tag || github.ref_name }}
 
     steps:
       - uses: actions/checkout@v4
         with:
           path: "build"
+          ref: "refs/tags/${{ env.RELEASE_VERSION }}"
 
-      - name: Set release version
-        id: vars
-        run: echo ::set-output name=tag::${GITHUB_REF##*/}
+      # The package takes its version from plugin.json. On a pre-release tag, that is still the
+      # version of the last release.
+      - name: "Set plugin version"
+        working-directory: "build"
+        env:
+          VERSION: ${{ env.RELEASE_VERSION }}
+        run: python3 .github/scripts/plugin_version.py set
 
       - name: "Build"
         uses: PrintMakerLab/cura-make-plugin-package@main
@@ -28,10 +45,7 @@ jobs:
       - name: "Upload release binary"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_VERSION: ${{ steps.vars.outputs.tag }}
         run: |
           cd build
-          for f in $(find ../ -type f -name "*.curapackage"); do
-            gh release upload $RELEASE_VERSION $f --clobber
-          done
-          
+          find ../ -type f -name "*.curapackage" -print0 |
+            xargs -0 -I{} gh release upload "${RELEASE_VERSION}" {} --clobber

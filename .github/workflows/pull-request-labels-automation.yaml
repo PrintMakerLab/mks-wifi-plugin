@@ -38,14 +38,15 @@ jobs:
             {
               "feat": "pull request: feature-minor",
               "fix": "pull request: bug",
+              "perf": "pull request: maintenance",
+              "chore": "pull request: maintenance",
               "build": "pull request: maintenance",
               "ci": "pull request: maintenance",
               "refactor": "pull request: maintenance",
               "test": "pull request: maintenance",
-              "style": "pull request: maintenance",
               "translation": "pull request: translation",
               "docs": "pull request: documentation",
-              "revert": "pull request: skip-changelog"
+              "revert": "pull request: maintenance"
             }
           # Do not ignore any labels (default ignores chore:)
           ignored_types: '[]'
