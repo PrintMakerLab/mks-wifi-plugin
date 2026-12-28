@@ -17,6 +17,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `MKSOutputDevicePlugin.py`: creates and removes the device when the active printer changes
 - `MKSOutputDevice.py`: connection, printer commands, file names, upload state, messages
 - `MKSUploader.py`: HTTP upload in a worker thread. Must not import Cura, Uranium or Qt
+- `MKSOutputController.py`: sends commands typed on the monitor page. Cura upper-cases the whole
+  line. This keeps file names and messages as typed, see #414
 - `MachineConfig.py`, `qml/MachineConfig.qml`: printer settings, stored in the printer metadata
 - `qml/MonitorItem.qml`: monitor page
 - `MKSPreview.py`, `encoders/`: preview images added to the G-code
