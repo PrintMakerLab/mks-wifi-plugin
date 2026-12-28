@@ -23,29 +23,22 @@ jobs:
       RELEASE_VERSION: ${{ inputs.tag || github.ref_name }}
 
     steps:
-      - uses: actions/checkout@v4
+      - name: "[■□□] Get the plugin"
+        uses: actions/checkout@v7
         with:
           path: "build"
           ref: "refs/tags/${{ env.RELEASE_VERSION }}"
+          persist-credentials: false
 
-      # The package takes its version from plugin.json. On a pre-release tag, that is still the
-      # version of the last release.
-      - name: "Set plugin version"
-        working-directory: "build"
-        env:
-          VERSION: ${{ env.RELEASE_VERSION }}
-        run: python3 .github/scripts/plugin_version.py set
-
-      - name: "Build"
-        uses: PrintMakerLab/cura-make-plugin-package@main
+      - name: "[■■□] Build the package"
+        uses: ./build/.github/actions/build-package
         with:
-          source_folder: "build"
-          package_info_path: "build/.github/workflows/package.json"
+          source-folder: "build"
+          version: ${{ env.RELEASE_VERSION }}
 
-      - name: "Upload release binary"
+      - name: "[■■■] Upload the package to the release"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cd build
-          find ../ -type f -name "*.curapackage" -print0 |
-            xargs -0 -I{} gh release upload "${RELEASE_VERSION}" {} --clobber
+          gh release upload "${RELEASE_VERSION}" ./*.curapackage \
+            --repo "${GITHUB_REPOSITORY}" --clobber

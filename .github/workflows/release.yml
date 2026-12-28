@@ -27,14 +27,15 @@ jobs:
     steps:
       # With the default token, the checks of the pull request and the package build, which
       # starts from the new tag, would not run.
-      - name: Generate token
+      - name: "[■□□□□□] Generate token"
         uses: tibdex/github-app-token@v2.1.0
         id: generate_token
         with:
           app_id: ${{ secrets.APP_ID }}
           private_key: ${{ secrets.APP_PRIVATE_KEY }}
 
-      - name: Update the pull request or create the release
+      # Does something only after the release pull request was merged.
+      - name: "[■■□□□□] Create the release"
         id: release
         uses: googleapis/release-please-action@v5
         with:
@@ -42,28 +43,39 @@ jobs:
           target-branch: develop
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
+          skip-github-pull-request: true
 
-      # "!cancelled()": the release can exist although the step above failed later, while it
-      # updated the pull request. A second run would not create the release again.
-      - uses: actions/checkout@v7
-        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+      - name: "[■■■□□□] Get the release script"
+        if: ${{ steps.release.outputs.release_created }}
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Prepare release body
-        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+      - name: "[■■■■□□] Prepare release body"
+        if: ${{ steps.release.outputs.release_created }}
         env:
           RELEASE_NOTES: ${{ steps.release.outputs.body }}
         run: python3 .github/scripts/plugin_version.py body > "${RUNNER_TEMP}/release-body.md"
 
-      - name: Update release body
-        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+      - name: "[■■■■■□] Update release body"
+        if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ steps.generate_token.outputs.token }}
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
         run: |
           gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" \
             --notes-file "${RUNNER_TEMP}/release-body.md"
+
+      # Also if one of the steps for the release body failed.
+      - name: "[■■■■■■] Update the release pull request"
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.generate_token.outputs.token }}
+          target-branch: develop
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
+          skip-github-release: true
 
   # pull-request-on-closed.yml comments on merged pull requests that they will be in the next
   # release. This changes the comment to the release that has them.
@@ -79,13 +91,14 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - name: "[■□] Get the commits and tags"
+        uses: actions/checkout@v7
         with:
           # Needs all commits and tags since the previous release.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Add the release to the comments
+      - name: "[■■] Add the release to the comments"
         env:
           # The same author as in pull-request-on-closed.yml.
           GH_TOKEN: ${{ github.token }}
@@ -132,7 +145,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - name: "[■□□] Get the commits and tags"
+        uses: actions/checkout@v7
         with:
           # Needs all tags.
           fetch-depth: 0
@@ -140,7 +154,7 @@ jobs:
 
       # The release pull request knows the next version, for example 1.5.0. The pre-releases of
       # it are 1.5.0-rc, 1.5.0-rc.2 and so on.
-      - name: Choose the version
+      - name: "[■■□] Choose the version"
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +171,7 @@ jobs:
           version=$(python3 .github/scripts/plugin_version.py prerelease)
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
-      - name: Create the prerelease tag and GitHub release
+      - name: "[■■■] Create the prerelease tag and GitHub release"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.version.outputs.version }}

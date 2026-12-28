@@ -7,7 +7,10 @@ on:
       # Branches created by this workflow. Pushes made with the bot token trigger
       # workflows, so without this it would run again on its own branches.
       - '**-translation'
-      
+
+permissions:
+  contents: read
+
 jobs:
    update_translation:
      name: "Update plugin translation"

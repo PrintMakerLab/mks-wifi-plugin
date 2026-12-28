@@ -52,7 +52,7 @@ jobs:
             Current summary: 
             "{subject}"
 
-      - uses: marocchino/sticky-pull-request-comment@v2.9.0
+      - uses: marocchino/sticky-pull-request-comment@v4.0.2
         # When the previous step fails, the workflow would stop. By adding this
         # condition you can continue the execution with the populated error message.
         if: ${{ !cancelled() }}
