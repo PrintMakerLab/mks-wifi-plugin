@@ -877,3 +877,122 @@ def test_reconnect_while_the_file_is_prepared_does_not_stop_the_upload(env):
     assert env.names() == ["a.gcode"]
     assert env.device._socket is socket
     assert not env.device._update_timer.active
+
+
+# -- a print is only started on an idle printer --------------------------------
+
+PRINTER_BUSY = "The print was not started, because the printer is busy."
+
+
+def start_from_sd_card(env):
+    env.device.printSDFiles("", "", "a.gcode")
+
+
+def start_after_an_upload(env):
+    env.metadata[AUTO_PRINT] = "true"
+    env.print_job("a")
+    env.uploads[0].finish()
+
+
+@pytest.fixture(params=[start_from_sd_card, start_after_an_upload])
+def start_print(request, env):
+    """Both ways to start a file. The last known state is idle."""
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 IDLE")
+    env.device._socket.write.reset_mock()
+    return lambda: request.param(env)
+
+
+def test_print_starts_after_a_new_idle_answer(env, start_print):
+    start_print()
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.device._update_timer.interval() == 2000
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    env.device._update()
+    written = b"".join(call.args[0] for call in env.device._socket.write.call_args_list)
+    assert written.count(b"M23 a.gcode\r\nM24\r\n") == 1
+    assert env.sent("M23") == env.sent("M24") == 1
+    assert PRINTER_BUSY not in env.messages()
+
+
+@pytest.mark.parametrize("state", ["M997 PRINTING", "M997 PAUSE"])
+def test_print_is_not_started_on_a_busy_printer(env, start_print, state):
+    start_print()
+    env.device._update()
+    env.device.read_line(state)
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.messages().count(PRINTER_BUSY) == 1
+
+
+def test_print_waits_for_an_answer(env, start_print):
+    start_print()
+    env.device.read_line("M997 IDLE")  # answers a request from before the click
+    for _ in range(3):
+        env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.sent("M997") == 3
+
+
+def test_other_commands_do_not_wait_for_the_print(env, start_print):
+    start_print()
+    env.device.sendCommand("M106")
+    env.device._update()
+    assert env.sent("M106") == 1
+    assert env.commands() == ["M23 a.gcode", "M24"]
+
+
+@pytest.mark.parametrize("print_waiting", [False, True])
+def test_resume_is_sent_at_once(env, print_waiting):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    if print_waiting:
+        env.device.printSDFiles("", "", "a.gcode")
+    env.device.resumePrint()
+    env.device._update()
+    assert env.sent("M24") == 1
+    assert env.sent("M23") == 0
+
+
+def test_resume_is_kept_when_the_printer_is_busy(env):
+    connect_and_poll(env, "60")
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device._update()
+    env.device.resumePrint()
+    env.device.read_line("M997 PAUSE")
+    assert env.commands() == ["M24"]
+
+
+def test_only_the_last_chosen_file_is_started(env):
+    connect_and_poll(env, "60")
+    for name in ("a.gcode", "b.gcode"):
+        env.device.printSDFiles("", "", name)
+        env.device._update()
+        env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23 a.gcode") == 0
+    assert env.sent("M23 b.gcode") == env.sent("M24") == 1
+
+
+def test_new_upload_drops_a_print_that_waits_for_the_status(env, start_print):
+    start_print()
+    env.device._update()
+    env.print_job("b")
+    env.device.read_line("M997 IDLE")
+    env.device._cancelSendGcode(None, None)
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert ("The waiting print command was cancelled, because a new upload was started."
+            in env.messages())
+
+
+def test_unknown_state_does_not_start_the_print(env, start_print):
+    start_print()
+    env.device._update()
+    env.device.read_line("M997 HOMING")
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
