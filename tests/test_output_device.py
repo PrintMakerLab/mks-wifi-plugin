@@ -1277,3 +1277,37 @@ def test_lost_resume_command_is_not_reported_as_a_print(env):
     lose_connection(env)
     assert env.messages() == []
     assert not env.device._ischanging
+
+
+@pytest.mark.parametrize("name", ["M20.gcode", "part M20.gcode"])
+def test_file_with_a_command_in_its_name_is_started(env, name):
+    # The known state is still busy, but the print has just ended
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PRINTING")
+    env.device.printSDFiles("", "", name)
+    assert env.commands() == ["M23 " + name, "M24"]
+    env.device._update()
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23 " + name) == env.sent("M24") == 1
+
+
+@pytest.mark.parametrize("name", ["M20.gcode", "M24.gcode", "G28.gcode", "G0.gcode"])
+def test_file_with_a_command_in_its_name_is_deleted(env, name):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    env.device._update()
+    env.device.deleteSDFiles("", "", name)
+    env.device._update()
+    assert env.sent("M30 " + name) == 1
+    assert env.device._file_list_needed  # M20 itself still waits for the end of the print
+
+
+@pytest.mark.parametrize("command", ["G28 X Y", "G0 X1", "G91\r\n G0 X1\r\n G90"])
+def test_movement_is_still_blocked_while_the_print_resumes(env, command):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    env.device.sendCommand(command)
+    assert env.commands() == ["M24"]

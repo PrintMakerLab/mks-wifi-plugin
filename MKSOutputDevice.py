@@ -870,11 +870,17 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def sendCommand(self, cmd):
         self._sendCommand(cmd)
 
+    @staticmethod
+    def _command_names(text: str) -> list[str]:
+        """The command of every line, without its parameters. A file name can contain "M20"."""
+        return re.findall(r"^\s*([A-Z]\d+)", text, re.MULTILINE)
+
     def _sendCommand(self, cmd):
-        in_cmd = "G28" in cmd or "G0" in cmd
-        if self._ischanging and in_cmd:
+        # A list holds one command per entry and is only compared with whole entries
+        names = self._command_names(cmd) if isinstance(cmd, str) else cmd
+        if self._ischanging and ("G28" in names or "G0" in names):
             return
-        if self.isBusy() and "M20" in cmd:
+        if self.isBusy() and "M20" in names:
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
@@ -1183,11 +1189,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             _send_data += "M994\r\nM992\r\nM27\r\n"
         while self._command_queue.qsize() > 0:
             _queue_data = self._command_queue.get()
-            if "M24" in _queue_data:
+            names = self._command_names(_queue_data)
+            if "M24" in names:
                 self._socket.write(
                     _queue_data.encode(sys.getfilesystemencoding()))
                 continue
-            if self.isBusy() and "M20" in _queue_data:
+            if self.isBusy() and "M20" in names:
                 self._file_list_needed = True
                 continue
             _send_data += _queue_data
