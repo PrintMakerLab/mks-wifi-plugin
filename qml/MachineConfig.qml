@@ -267,6 +267,13 @@ Cura.MachineAction {
                             onEditingFinished: {
                                 manager.setUpdateInterval(updateIntervalInput.text)
                             }
+                            // Closing the window does not end the editing. Cura destroys the page
+                            // afterwards, and the typed value would be lost.
+                            Window.onVisibilityChanged: {
+                                if (Window.visibility == Window.Hidden && acceptableInput) {
+                                    manager.setUpdateInterval(updateIntervalInput.text)
+                                }
+                            }
                             // Qt does not report the end of editing for an invalid text
                             onActiveFocusChanged: {
                                 if (!activeFocus && !acceptableInput) {

@@ -91,3 +91,10 @@ def test_invalid_interval_is_replaced_by_the_saved_one():
     handler = qml_block(field.split("onActiveFocusChanged: ", 1)[1])
     condition = handler.index("if (!activeFocus && !acceptableInput)")
     assert handler.index("text = manager.getUpdateInterval()") > condition
+
+
+def test_typed_interval_is_saved_when_the_window_closes():
+    field = QML[QML.index("id: updateIntervalInput"):]
+    handler = qml_block(field.split("Window.onVisibilityChanged: ", 1)[1])
+    condition = handler.index("if (Window.visibility == Window.Hidden && acceptableInput)")
+    assert handler.index("manager.setUpdateInterval(updateIntervalInput.text)") > condition
