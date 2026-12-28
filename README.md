@@ -71,7 +71,7 @@ Please checkout the Developer Certificate of Origin (DCO) and sign-off all you c
 To sign-off commits see this[this guide][HOWTO].
 
 ## Funding ##
- The development of this plugin can be sponsored via [Paypal](https://www.paypal.me/paulhelgeson "https://www.paypal.me/paulhelgeson") or [Yoomoney](https://yoomoney.ru/to/410012506859451)
+ The development of this plugin can be sponsored via [Yoomoney](https://yoomoney.ru/to/410012506859451)
 
 
 <!----------------------------------------------------------------------------->
