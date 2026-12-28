@@ -548,6 +548,16 @@ def test_reconnect_attempts_use_the_interval(env):
     assert env.device._update_timer.active
 
 
+def test_reconnect_is_logged_without_the_debug_log(env):
+    env.device.connect()
+    env.connected = False
+    env.module.Logger.log.reset_mock()
+    env.device._update()
+    lines = [call.args[1] for call in env.module.Logger.log.call_args_list]
+    assert "MKS wifi reconnecting" in lines
+    assert any(line.startswith("MKS socket connecting to ") for line in lines)
+
+
 def test_established_connection_does_not_start_the_timer_during_an_upload(env, send):
     env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
     env.device.connect()
@@ -1666,3 +1676,15 @@ def test_parse_warning_shows_the_answer_without_the_debug_log(env, answer):
     assert len(warnings) == 1
     assert repr(answer)[2:-1] in warnings[0]
     assert "IDLE" not in warnings[0]
+
+
+def test_unreadable_answer_after_a_good_one_is_logged(env):
+    env.metadata[DEBUG_LOG] = "true"
+    bad = b"B:50 /60 T0:oops /0 T1:0 /0 @:0"
+    env.device._socket.canReadLine.side_effect = [True, True, False]
+    env.device._socket.readLine.return_value.data.side_effect = [b"M997 IDLE\r\n", bad + b"\r\n"]
+    env.device.on_read()
+    warnings = [call.args[1] for call in env.module.Logger.logException.call_args_list]
+    assert len(warnings) == 1
+    assert "oops" in warnings[0] and "IDLE" not in warnings[0]
+    assert traffic(env) == ["mks recv: M997 IDLE", "mks recv: " + bad.decode()]
