@@ -133,25 +133,25 @@ msgctxt "@info:status"
 msgid ""
 "The printer did not confirm the upload. Please check the file list on the "
 "printer."
-msgstr ""
+msgstr "La impresora no confirmó la carga. Por favor, compruebe la lista de archivos en la impresora."
 
 #: MKSOutputDevice.py:206
 msgctxt "@info:status"
 msgid "Upload was cancelled, the connection to the printer was closed."
-msgstr ""
+msgstr "La carga se canceló porque se cerró la conexión con la impresora."
 
 #: MKSOutputDevice.py:207
 msgctxt "@info:status"
 msgid ""
 "The file was sent, but the print could not be started: no connection to the "
 "printer."
-msgstr ""
+msgstr "El archivo se envió, pero no se pudo iniciar la impresión: no hay conexión con la impresora."
 
 #: MKSOutputDevice.py:208
 msgctxt "@info:status"
 msgid ""
 "The waiting print command was cancelled, because a new upload was started."
-msgstr ""
+msgstr "La orden de impresión pendiente se canceló porque se inició una nueva carga."
 
 #: MKSOutputDevice.py:209
 msgctxt "@warning:status"

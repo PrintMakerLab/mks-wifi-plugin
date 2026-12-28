@@ -132,25 +132,25 @@ msgctxt "@info:status"
 msgid ""
 "The printer did not confirm the upload. Please check the file list on the "
 "printer."
-msgstr ""
+msgstr "打印机未确认上传。请检查打印机上的文件列表。"
 
 #: MKSOutputDevice.py:206
 msgctxt "@info:status"
 msgid "Upload was cancelled, the connection to the printer was closed."
-msgstr ""
+msgstr "上传已取消，与打印机的连接已断开。"
 
 #: MKSOutputDevice.py:207
 msgctxt "@info:status"
 msgid ""
 "The file was sent, but the print could not be started: no connection to the "
 "printer."
-msgstr ""
+msgstr "文件已发送，但无法开始打印：未连接到打印机。"
 
 #: MKSOutputDevice.py:208
 msgctxt "@info:status"
 msgid ""
 "The waiting print command was cancelled, because a new upload was started."
-msgstr ""
+msgstr "由于开始了新的上传，等待中的打印命令已取消。"
 
 #: MKSOutputDevice.py:209
 msgctxt "@warning:status"
