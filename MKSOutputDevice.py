@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from PyQt6.QtNetwork import QTcpSocket
 from PyQt6.QtCore import QUrl, QTimer, pyqtSignal, pyqtProperty, pyqtSlot, QCoreApplication
 from queue import Queue
+from typing import Callable, Optional
 
 import re  # For escaping characters in the settings.
 import json
@@ -44,6 +45,13 @@ if catalog.hasTranslationLoaded():
 # Seconds after a cancelled or failed upload in which the printer may still report its
 # error. The WiFi module itself waits 10 seconds for more data.
 LATE_UPLOAD_ERROR_PERIOD = 15
+
+# Seconds after which the printer state is too old to decide about an upload. While polling with
+# the default update interval, the state is newer than that.
+MAX_STATUS_AGE = 4
+
+# Milliseconds to wait for a new state. Without an answer the last known state is used.
+STATUS_TIMEOUT = 5000
 
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
@@ -166,6 +174,13 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._update_timer.setSingleShot(False)
         self._update_timer.timeout.connect(self._update)
         self._reconnect_enabled = True
+
+        self._status_answered_at: Optional[float] = None  # time of the last M997 answer
+        self._waiting_upload: Optional[Callable[[], object]] = None
+        self._status_timer = QTimer()
+        self._status_timer.setInterval(STATUS_TIMEOUT)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.timeout.connect(self._run_waiting_upload)
 
         self._preheat_timer = QTimer()
         self._preheat_timer.setSingleShot(True)
@@ -323,6 +338,10 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             # self._socket.abort()
         self._update_timer.stop()
         self._drop_waiting_commands()
+        if self._waiting_upload is not None:
+            self._waiting_upload = None
+            self._status_timer.stop()
+            self._show_separate_message("upload_disconnected")
         self.setConnectionState(ConnectionState.Closed)
 
     def _drop_waiting_commands(self) -> None:
@@ -499,6 +518,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     @pyqtSlot()
     def selectFileToUplload(self):
+        if self._is_upload_running():
+            self.show_error_message(self._translations.get("error_2"))
+        elif not self._wait_for_status(self._select_file_to_upload):
+            self._select_file_to_upload()
+
+    def _select_file_to_upload(self) -> None:
         active_machine = Application.getInstance().getGlobalContainerStack()
         active_machine.setMetaDataEntry(Constants.SAVE_PATH, "")
         if self._is_upload_running():
@@ -651,6 +676,33 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _is_upload_running(self) -> bool:
         return self._progress_message is not None or self._uploader is not None
+
+    def _wait_for_status(self, upload: Callable[[], object]) -> bool:
+        """Asks for a new status if the known one is old. Returns True if the upload has to wait,
+        it is started later then. Somebody may have started a print at the printer."""
+        if self._waiting_upload is not None:
+            return True  # a second click
+        if (self._status_answered_at is None or not self.isSocketInConnectedState()
+                or time.monotonic() - self._status_answered_at <= MAX_STATUS_AGE):
+            return False
+        self._waiting_upload = upload
+        self._socket.write(b"M997\r\n")
+        self._status_timer.start()
+        return True
+
+    def _on_status_answer(self) -> None:
+        self._status_answered_at = time.monotonic()
+        if self._waiting_upload is not None:
+            # Not directly: the upload may open a dialog, and the parser would have to wait
+            self._application.callLater(self._run_waiting_upload)
+
+    def _run_waiting_upload(self) -> None:
+        upload = self._waiting_upload
+        if upload is None:
+            return  # already started or cancelled
+        self._waiting_upload = None
+        self._status_timer.stop()
+        upload()
 
     def _prepare_upload(self):
         self._update_timer.stop()
@@ -853,6 +905,14 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                      filter_by_machine=False,
                      file_handler=None,
                      **kwargs):
+        if self._is_upload_running():
+            self.show_error_message(self._translations.get("error_2"))
+            return
+        if self._wait_for_status(self._write_to_printer):
+            return
+        return self._write_to_printer()
+
+    def _write_to_printer(self) -> Optional[bool]:
         if self._is_upload_running():
             self.show_error_message(self._translations.get("error_2"))
             return
@@ -1204,6 +1264,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._ischanging = False
         if job_state != "offline":  # an unknown answer says nothing about the printer
             self._check_waiting_print()
+            self._on_status_answer()
 
     def printer_update_printing_filename(self, info):
         if self.isBusy() and info.rfind("/") != -1:

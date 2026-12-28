@@ -996,3 +996,113 @@ def test_unknown_state_does_not_start_the_print(env, start_print):
     env.device.read_line("M997 HOMING")
     env.device._update()
     assert env.sent("M23") == env.sent("M24") == 0
+
+
+# -- an upload is only started with a fresh status -----------------------------
+
+@pytest.fixture
+def old_status(env):
+    """The last answer said idle, but that was a minute ago"""
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 IDLE")
+    env.now += 60
+    env.device._socket.write.reset_mock()
+    env.later = []
+    env.app.callLater.side_effect = lambda func, *args: env.later.append(lambda: func(*args))
+    return env
+
+
+def run_event_loop(env):
+    while env.later:
+        env.later.pop(0)()
+
+
+def status_timeout(env):
+    timer = env.device._status_timer
+    if timer.active:
+        timer.stop()  # single shot
+        timer.timeout.connect.call_args.args[0]()
+
+
+def test_old_status_is_refreshed_before_an_upload(old_status, send):
+    env = old_status
+    send("a")
+    assert env.sent("M997") == 1
+    assert env.uploads == []
+    assert env.device._update_timer.active
+    env.device.read_line("M997 IDLE")
+    assert env.uploads == []  # not from the parser, a dialog would block it
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    status_timeout(env)
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+
+
+@pytest.mark.parametrize("state", ["M997 PRINTING", "M997 PAUSE"])
+def test_no_upload_when_the_new_status_is_busy(old_status, send, state):
+    env = old_status
+    send("a")
+    env.device.read_line(state)
+    run_event_loop(env)
+    assert env.uploads == []
+    assert env.messages()[-1] in ("Now is printing. Send file to printer failed.",
+                                  "File cannot be transferred during printing.")
+
+
+def test_upload_starts_when_the_printer_does_not_answer(old_status, send):
+    env = old_status
+    send("a")
+    assert env.device._status_timer.interval() == 5000
+    status_timeout(env)
+    assert env.names() == ["a.gcode"]
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+
+
+def test_two_clicks_start_one_upload(old_status, send):
+    env = old_status
+    send("a")
+    send("a")
+    assert env.sent("M997") == 1
+    env.device.read_line("M997 IDLE")
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    assert env.messages().count("Error: Another file is uploading, please try later.") == 0
+
+
+@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize("close", ["disconnect", "lose"])
+def test_closed_connection_cancels_a_waiting_upload(old_status, send, close, answered):
+    env = old_status
+    send("a")
+    if answered:
+        env.device.read_line("M997 IDLE")  # but the action has not run yet
+    if close == "disconnect":
+        env.device.disconnect()
+    else:
+        lose_connection(env)
+    run_event_loop(env)
+    status_timeout(env)
+    assert env.uploads == []
+    assert env.messages() == [
+        "Upload was cancelled, the connection to the printer was closed."]
+
+
+@pytest.mark.parametrize("age", [0, 3])
+def test_fresh_status_starts_the_upload_at_once(old_status, send, age):
+    env = old_status
+    env.device.read_line("M997 IDLE")
+    env.now += age
+    send("a")
+    assert env.names() == ["a.gcode"]
+
+
+def test_upload_does_not_wait_without_a_connection(old_status, send):
+    env = old_status
+    env.connected = False
+    send("a")
+    assert env.names() == ["a.gcode"]
