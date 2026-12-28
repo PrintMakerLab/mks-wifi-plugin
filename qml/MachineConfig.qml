@@ -775,6 +775,7 @@ Cura.MachineAction {
                     mksWifiSupport.checked = false
                     mksScreenshotSupport.checked = false
                     manager.pluginDisable()
+                    updateIntervalInput.text = manager.getUpdateInterval()
                 }
             }
         }

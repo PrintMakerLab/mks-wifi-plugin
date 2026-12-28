@@ -61,3 +61,9 @@ def test_disconnect_button_is_updated_after_connect_and_disconnect():
     assert "base.connectionChanges" in enabled
     for function in ("connectPrinter", "disconnectPrinter"):
         assert "base.connectionChanges++" in qml_block("function %s()" % function)
+
+
+def test_interval_field_is_reset_when_the_plugin_is_turned_off():
+    handler = qml_block(QML[QML.index("id: mksSupport"):].split("onCheckedChanged: ", 1)[1])
+    disable = handler.index("manager.pluginDisable()")  # deletes the saved interval
+    assert handler.index("updateIntervalInput.text = manager.getUpdateInterval()") > disable
