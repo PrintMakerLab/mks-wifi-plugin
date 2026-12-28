@@ -130,7 +130,8 @@ def generate_preview(global_container_stack, image):
         Logger.log("d", "mks_gimage value: " + str(gimage))
             # ;; - needed for correct colors. do not remove them.
         screenshot_string += add_screenshot_str(image, gimage, gimage, ";;gimage:",encoded)
-    screenshot_string += "\r"
+    if screenshot_string:
+        screenshot_string += "\r"
     return simage,gimage,screenshot_string
 
 def add_preview(self):
