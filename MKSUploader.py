@@ -28,8 +28,8 @@ CHUNK_SIZE = 8 * 1024          # small chunks, the ESP8266 has tiny buffers
 CONNECT_TIMEOUT = 10           # seconds
 RESPONSE_TIMEOUT = 120         # module answers after writing to SD -> may be slow
 PROGRESS_INTERVAL = 0.2        # seconds between progress callbacks
-HEADER_BODY_PAUSE = 0.15       # seconds; the headers are sent alone before the body, as in
-                               # the tested uploads
+HEADER_BODY_PAUSE = 0.15       # seconds between headers and body. Not known to be required,
+                               # but the uploads tested on a printer in #424 used it.
 
 
 class UploadResult:
