@@ -4,6 +4,9 @@ on:
   push:
     branches-ignore:
       - 'release-**'
+      # Branches created by this workflow. Pushes made with the bot token trigger
+      # workflows, so without this it would run again on its own branches.
+      - '**-translation'
       
 jobs:
    update_translation:
@@ -20,13 +23,24 @@ jobs:
           plugin_name: 'MKS WiFi Plugin'
           
       - if: ${{ steps.translation.outputs.template_updated || steps.translation.outputs.locales_updated }}
-        name: Create Pull Request
-        uses: peter-evans/create-pull-request@v4
+        name: Generate token
+        uses: tibdex/github-app-token@v2.1.0
+        id: generate_token
         with:
+          app_id: ${{ secrets.APP_ID }}
+          private_key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - if: ${{ steps.translation.outputs.template_updated || steps.translation.outputs.locales_updated }}
+        name: Create Pull Request
+        uses: peter-evans/create-pull-request@v8.1.4
+        with:
+          token: ${{ steps.generate_token.outputs.token }}
           branch: ${{github.ref_name}}-translation
           delete-branch: true
-          title: '[CI] Translation update'
+          title: 'translation: update translations'
           body: 'Translation was automatically updated'
-          commit-message: '[CI] Translation update'
+          commit-message: 'translation: update translations'
+          signoff: true
+          committer: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
+          author: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
           labels: 'pull request: translation'
-          team-reviewers: owners
