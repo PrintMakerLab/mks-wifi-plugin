@@ -31,7 +31,9 @@ categories:
     label: 'pull request: community'
   - title: 'Other changes'
 
-change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
+change-template: '- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)'
+# .github/scripts/plugin_version.py looks for this line to see that there are no changes.
+no-changes-template: '* No changes'
 
 version-resolver:
   major:

@@ -1,0 +1,97 @@
+name: "Release / Version"
+
+# The branch that the release was made from does not matter, the job always works on develop.
+on:
+  push:
+    branches:
+      - develop
+  release:
+    # "released" excludes pre-releases.
+    types: [released]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: "Next version"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Needed by the draft release.
+      pull-requests: read
+    concurrency:
+      group: release-version
+      cancel-in-progress: false
+    steps:
+      # The Release Drafter app that updated the draft release was switched off.
+      - name: Update the draft release
+        id: draft
+        uses: release-drafter/release-drafter@v8
+        with:
+          # Without it, a run after a release would use the tag.
+          commitish: develop
+
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          # Needs all tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Change the version
+        id: version
+        run: python3 .github/scripts/plugin_version.py update
+        env:
+          DRAFT_VERSION: ${{ steps.draft.outputs.resolved_version }}
+          RELEASE_NOTES: ${{ steps.draft.outputs.body }}
+
+      - name: Generate token
+        uses: tibdex/github-app-token@v2.1.0
+        id: generate_token
+        with:
+          app_id: ${{ secrets.APP_ID }}
+          private_key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      # No "if": without a change, this step closes an old pull request that is no longer needed.
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v8.1.4
+        with:
+          token: ${{ steps.generate_token.outputs.token }}
+          base: develop
+          branch: patch-version-next
+          delete-branch: true
+          add-paths: plugin.json
+          title: 'build: bump plugin version to ${{ steps.version.outputs.version }}'
+          body: |
+            The version in `plugin.json` was changed automatically.
+
+            When to merge:
+            - A release version (like `1.5.0`): when you are ready to release.
+            - A `-dev` version (like `1.5.1-dev`): right away.
+
+            Do not commit to this branch: your commits will get lost.
+          commit-message: 'build: bump plugin version to ${{ steps.version.outputs.version }}'
+          signoff: true
+          committer: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
+          author: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
+          labels: 'pull request: skip-changelog'
+
+  check-tag:
+    name: "Check release tag"
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          # Needs all tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        run: python3 .github/scripts/plugin_version.py check-tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
