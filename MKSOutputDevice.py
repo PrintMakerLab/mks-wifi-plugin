@@ -702,6 +702,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 or time.monotonic() - self._status_answered_at <= MAX_STATUS_AGE):
             return False
         self._waiting_upload = upload
+        self._print_allowed = False  # the upload drops a waiting print
         self._socket.write(b"M997\r\n")
         self._status_timer.start()
         return True
@@ -777,7 +778,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         old, and somebody may have started a print on the screen of the printer."""
         if self._print_check_started_at is None:
             return
-        self._print_allowed = not self.isBusy()
+        # An upload that waits for the same answer drops the print, so do not start it before
+        self._print_allowed = not self.isBusy() and self._waiting_upload is None
         if self.isBusy():
             self._print_check_started_at = None
             if self._discard_print_start(self._take_print_start()):

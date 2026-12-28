@@ -1525,3 +1525,45 @@ def test_head_can_move_after_a_resume_was_dropped_with_the_print(env, drop):
     assert not env.device._ischanging
     if drop is not drop_because_disconnected:
         assert "G28 Z" in env.commands()
+
+
+START_COMMANDS = pytest.mark.parametrize("start", [["m23 a.gcode", "m24"], ["m32 !a.gcode#"]])
+
+
+@START_COMMANDS
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_waiting_print_does_not_start_before_a_waiting_upload(old_status, send, start, confirmed):
+    env = old_status
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    if confirmed:  # allowed to print, but the timer did not send it before the upload
+        env.device.read_line("M997 IDLE")
+        env.now += 5  # an old status, but the print has not expired
+    send("b")
+    assert env.uploads == []
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()  # the timer is faster than the upload
+    run_event_loop(env)
+    assert env.names() == ["b.gcode"]
+    assert env.sent("M23") == env.sent("M24") == env.sent("M32") == 0
+    assert env.device._translations["print_command_dropped"] in env.messages()
+
+
+@START_COMMANDS
+def test_waiting_print_starts_when_the_waiting_upload_is_cancelled(old_status, start):
+    env = old_status
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    env.device.sdFiles = ["b.gcode"]
+    env.dialog_replies = ["", ""]
+    env.print_job("b")
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.uploads == []
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent(start[0].split()[0].upper()) == 1

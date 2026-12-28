@@ -48,6 +48,7 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 
 ## Rules that protect the user's files and prints
 
+- `M25`, `M26`, `M112`, `M524`, another chosen file or an upload cancel a print that still waits.
 - Check a file name only after `MKSUploader.sanitize_filename()`, and ignore upper/lower case.
 - Start a print automatically only after a confirmed upload, and only that file.
 - Refuse a second upload before changing any state (`_is_upload_running()`).
