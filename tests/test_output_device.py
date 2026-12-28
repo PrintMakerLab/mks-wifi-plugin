@@ -1363,3 +1363,207 @@ def test_printer_is_reached_without_a_proxy(env, open_connection):
     proxy = env.module.QNetworkProxy
     proxy.assert_called_once_with(proxy.ProxyType.NoProxy)
     socket.setProxy.assert_called_once_with(proxy.return_value)
+
+
+# -- commands typed on the monitor page ----------------------------------------
+
+def send_manual_command(env, command):
+    """What Cura does with a command typed on the monitor page"""
+    env.device._output_controller.sendRawCommand(env.device.printers[0], command)
+
+
+def test_manual_command_keeps_the_case_of_the_file_name(env):
+    send_manual_command(env, "m30 1:/part.gcode")
+    assert env.commands() == ["M30 1:/part.gcode"]
+
+
+def test_other_manual_commands_are_sent_in_upper_case(env):
+    send_manual_command(env, "g28 x")
+    assert env.commands() == ["G28 X"]
+
+
+def test_manual_print_start_waits_until_the_printer_is_idle(env):
+    env.device.read_line("M997 IDLE")
+    send_manual_command(env, " m23 part.gcode")
+    send_manual_command(env, "m24")
+    env.device.write_socket_data()
+    assert env.sent("M23") == env.sent("M24") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24") == 1
+
+
+@pytest.mark.parametrize("command", ["m260 a1", "m230 s1"])
+def test_similar_command_does_not_drop_a_waiting_print(env, command):
+    send_manual_command(env, "m23 part.gcode")
+    send_manual_command(env, "m24")
+    send_manual_command(env, command)
+    env.device.write_socket_data()  # asks for the state first
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24") == 1
+    assert env.sent(command.upper()) == 1
+
+
+def test_similar_command_does_not_wait_for_an_idle_printer(env):
+    send_manual_command(env, "m230 s1")
+    env.device.write_socket_data()
+    assert env.sent("M230 S1") == 1
+
+
+def test_similar_command_is_not_dropped_with_a_waiting_print(env):
+    for command in ("m23 part.gcode", "m24", "m240", "m230 s1"):
+        send_manual_command(env, command)
+    assert env.device._drop_print_commands()
+    assert env.commands() == ["M240", "M230 S1"]
+
+
+def test_similar_command_is_not_taken_for_the_start_of_the_selected_file(env):
+    for command in ("m23 part.gcode", "m240", "m24"):
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    assert env.sent("M240\r\n") == 1
+    assert env.sent("M23 part.gcode") == env.sent("M24\r\n") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24\r\n") == 1
+
+
+# M32 selects and starts a file with one command. Marlin does that even while it prints.
+
+def test_m32_waits_until_the_printer_is_idle(env):
+    env.device.read_line("M997 IDLE")  # an old answer is not enough
+    send_manual_command(env, "m32 !part.gco#")
+    env.device.write_socket_data()
+    assert env.sent("M32") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    env.device.write_socket_data()
+    assert env.sent("M32 !part.gco#") == 1
+
+
+def test_m32_is_dropped_when_the_printer_is_busy(env):
+    send_manual_command(env, "m32 !part.gco#")
+    env.device.write_socket_data()
+    env.device.read_line("M997 PRINTING")
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M32") == 0
+    assert env.device._translations["print_printer_busy"] in env.messages()
+
+
+def test_m26_cancels_a_waiting_m32(env):
+    send_manual_command(env, "m32 !part.gco#")
+    send_manual_command(env, "m26")
+    assert env.commands() == ["M26"]
+
+
+def test_upload_drops_a_waiting_m32(env, send):
+    send_manual_command(env, "m32 !part.gco#")
+    send("other")
+    assert "M32 !part.gco#" not in env.commands()
+    assert env.device._translations["print_command_dropped"] in env.messages()
+
+
+@pytest.mark.parametrize("first, last", [
+    (["m23 a.gcode", "m24"], ["m32 !b.gco#"]),
+    (["m32 !a.gco#"], ["m23 b.gcode", "m24"]),
+])
+def test_only_the_last_file_is_started_with_m23_and_m32(env, first, last):
+    for command in first + last:
+        send_manual_command(env, command)
+    assert [command.lower() for command in env.commands()] == last
+
+
+@pytest.mark.parametrize("start", [["m23 a.gcode", "m24"], ["m32 !a.gcode#"]])
+@pytest.mark.parametrize("stop", ["m25", "m26", "m112", "m524"])
+def test_stop_commands_cancel_a_waiting_print(env, start, stop):
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    send_manual_command(env, stop)
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent(stop.upper() + "\r\n") == 1
+    assert env.sent("M23") == env.sent("M24") == env.sent("M32") == 0
+
+
+def drop_because_busy(env):
+    env.device.read_line("M997 PAUSE")
+
+
+def drop_because_stopped(env):
+    send_manual_command(env, "m26")
+
+
+def drop_because_another_file_is_chosen(env):
+    send_manual_command(env, "m23 b.gcode")
+
+
+def drop_because_nobody_answers(env):
+    env.now += 60
+    env.device.write_socket_data()
+
+
+def drop_because_disconnected(env):
+    env.device._close_connection()
+
+
+@pytest.mark.parametrize("drop", [
+    drop_because_busy, drop_because_stopped, drop_because_another_file_is_chosen,
+    drop_because_nobody_answers, drop_because_disconnected])
+def test_head_can_move_after_a_resume_was_dropped_with_the_print(env, drop):
+    env.device.read_line("M997 PAUSE")
+    send_manual_command(env, "m32 !a.gco#")
+    env.device.write_socket_data()
+    env.device.resumePrint()
+    drop(env)
+    assert "M24" not in env.commands()
+    env.device._homeBed()
+    assert not env.device._ischanging
+    if drop is not drop_because_disconnected:
+        assert "G28 Z" in env.commands()
+
+
+START_COMMANDS = pytest.mark.parametrize("start", [["m23 a.gcode", "m24"], ["m32 !a.gcode#"]])
+
+
+@START_COMMANDS
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_waiting_print_does_not_start_before_a_waiting_upload(old_status, send, start, confirmed):
+    env = old_status
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    if confirmed:  # allowed to print, but the timer did not send it before the upload
+        env.device.read_line("M997 IDLE")
+        env.now += 5  # an old status, but the print has not expired
+    send("b")
+    assert env.uploads == []
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()  # the timer is faster than the upload
+    run_event_loop(env)
+    assert env.names() == ["b.gcode"]
+    assert env.sent("M23") == env.sent("M24") == env.sent("M32") == 0
+    assert env.device._translations["print_command_dropped"] in env.messages()
+
+
+@START_COMMANDS
+def test_waiting_print_starts_when_the_waiting_upload_is_cancelled(old_status, start):
+    env = old_status
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    env.device.sdFiles = ["b.gcode"]
+    env.dialog_replies = ["", ""]
+    env.print_job("b")
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.uploads == []
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent(start[0].split()[0].upper()) == 1

@@ -12,7 +12,6 @@ from cura.CuraApplication import CuraApplication
 from cura.PrinterOutput.NetworkedPrinterOutputDevice import NetworkedPrinterOutputDevice
 from cura.PrinterOutput.Models.PrinterOutputModel import PrinterOutputModel
 from cura.PrinterOutput.Models.PrintJobOutputModel import PrintJobOutputModel
-from cura.PrinterOutput.GenericOutputController import GenericOutputController
 from cura.Machines.ContainerTree import ContainerTree
 
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -31,6 +30,7 @@ import sys
 from UM.Resources import Resources
 from . import Constants, MKSDialog
 from . import utils
+from .MKSOutputController import MKSOutputController
 from .MKSUploader import MKSUploader, UploadResult
 
 Resources.addSearchPath(
@@ -56,6 +56,13 @@ STATUS_TIMEOUT = 5000
 # Seconds in which the printer has to report that it is idle, otherwise a waiting print is not
 # started. Nobody expects it to start much later.
 PRINT_CHECK_TIMEOUT = 30
+
+# M23 selects a file for the M24 after it, M32 selects and starts it. Marlin does M32 even while
+# it prints.
+SELECT_FILE_COMMANDS = ("M23", "M32")
+
+# Pause, stop, emergency stop and abort. A print that still waits must not start after them.
+STOP_COMMANDS = ("M25", "M26", "M112", "M524")
 
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
@@ -191,7 +198,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._preheat_timer.setSingleShot(True)
         self._preheat_timer.timeout.connect(self.cancelPreheatBed)
         self._exception_message = None
-        self._output_controller = GenericOutputController(self)
+        self._output_controller = MKSOutputController(self)
         self._number_of_extruders = CuraApplication.getInstance(
         ).getGlobalContainerStack().getProperty("machine_extruder_count",
                                                 "value")
@@ -356,7 +363,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _drop_waiting_commands(self) -> None:
         """The next connection may come much later. An old M23 and M24 would start a print then."""
-        if self._take_print_start():
+        if self._discard_print_start(self._take_print_start()):
             self._show_separate_message("print_connection_closed")
         if self._drop_print_commands():
             self._ischanging = False  # a waiting resume command, the print is still paused
@@ -695,6 +702,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 or time.monotonic() - self._status_answered_at <= MAX_STATUS_AGE):
             return False
         self._waiting_upload = upload
+        self._print_allowed = False  # the upload drops a waiting print
         self._socket.write(b"M997\r\n")
         self._status_timer.start()
         return True
@@ -727,7 +735,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         dropped = False
         for _ in range(self._command_queue.qsize()):
             command = self._command_queue.get()
-            if command.startswith(("M23", "M24")):
+            if self._is_command(command, *SELECT_FILE_COMMANDS, "M24"):
                 Logger.log("w", "Dropped waiting command: %s" % command.strip())
                 dropped = True
             else:
@@ -735,17 +743,17 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         return dropped
 
     def _take_print_start(self) -> list[str]:
-        """Removes M23 and the M24 after it from the queue and returns them. A single M24 resumes
-        a paused print, so it stays in the queue."""
+        """Removes M23 or M32 and the M24 after it from the queue and returns them. A single M24
+        resumes a paused print, so it stays in the queue."""
         start = []
         others = []
         select_found = False
         while not self._command_queue.empty():
             command = self._command_queue.get()
-            if command.startswith("M23"):
+            if self._is_command(command, *SELECT_FILE_COMMANDS):
                 select_found = True
                 start.append(command)
-            elif select_found and command.startswith("M24"):
+            elif select_found and self._is_command(command, "M24"):
                 select_found = False
                 start.append(command)
             else:
@@ -753,6 +761,13 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         for command in others:
             self._command_queue.put(command)
         return start
+
+    def _discard_print_start(self, commands: list[str]) -> bool:
+        """Call this when commands from _take_print_start() are not sent. Returns True if there
+        were any. The M24 can be a click on Resume, and the printer stays paused without it."""
+        if any(self._is_command(command, "M24") for command in commands):
+            self._ischanging = False
+        return bool(commands)
 
     def _is_print_check_expired(self) -> bool:
         return (self._print_check_started_at is not None
@@ -763,10 +778,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         old, and somebody may have started a print on the screen of the printer."""
         if self._print_check_started_at is None:
             return
-        self._print_allowed = not self.isBusy()
+        # An upload that waits for the same answer drops the print, so do not start it before
+        self._print_allowed = not self.isBusy() and self._waiting_upload is None
         if self.isBusy():
             self._print_check_started_at = None
-            if self._take_print_start():
+            if self._discard_print_start(self._take_print_start()):
                 Logger.log("w", "The printer is busy, dropped the waiting print command")
                 self._show_separate_message("print_printer_busy")
 
@@ -877,6 +893,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         """The command of every line, without its parameters. A file name can contain "M20"."""
         return re.findall(r"^\s*([A-Z]\d+)", text, re.MULTILINE)
 
+    @classmethod
+    def _is_command(cls, text: str, *names: str) -> bool:
+        """True if the text starts with one of the commands. M260 is not M26."""
+        found = cls._command_names(text)
+        return bool(found) and found[0] in names
+
     def _sendCommand(self, cmd):
         # A list holds one command per entry and is only compared with whole entries
         names = self._command_names(cmd) if isinstance(cmd, str) else cmd
@@ -886,11 +908,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
-            if isinstance(cmd, str) and cmd.startswith("M26"):
-                self._take_print_start()  # stop must not be followed by a start
-            if isinstance(cmd, str) and cmd.startswith("M23"):
+            if isinstance(cmd, str) and self._is_command(cmd, *STOP_COMMANDS):
+                # stop must not be followed by a start
+                self._discard_print_start(self._take_print_start())
+            if isinstance(cmd, str) and self._is_command(cmd, *SELECT_FILE_COMMANDS):
                 # Only the last chosen file is started, and only after a new status answer
-                self._take_print_start()
+                self._discard_print_start(self._take_print_start())
                 self._print_check_started_at = None
                 self._print_allowed = False
             if isinstance(cmd, str):
@@ -1179,6 +1202,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             Logger.log("w", "The printer did not report idle, dropped the waiting print command")
             self._print_check_started_at = None
             self._show_separate_message("print_printer_not_ready")
+            self._discard_print_start(print_start)
             print_start = []
             print_waits = False
         request_status = print_waits or not (print_start or self._command_queue.qsize())

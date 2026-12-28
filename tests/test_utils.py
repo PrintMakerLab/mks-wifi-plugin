@@ -18,6 +18,37 @@ def test_valid_update_interval(value, expected):
 def test_invalid_update_interval_gives_the_default(value):
     assert utils.parse_update_interval(value) == 2
 
+@pytest.mark.parametrize("command, expected", [
+    ("m30 1:/Part one.gcode", "M30 1:/Part one.gcode"),
+    ("M30 1:/filename.gcode M20", "M30 1:/filename.gcode M20"),
+    ("M23 деталь.gcode", "M23 деталь.gcode"),
+    ("m28 a.gcode", "M28 a.gcode"),
+    ("m32 a.gcode", "M32 a.gcode"),
+    ("m32 s60 p !/Part.gco#", "M32 S60 P !/Part.gco#"),
+    ("m32 !Dir/a!b.gco#", "M32 !Dir/a!b.gco#"),
+    ("m33 a.gcode", "M33 a.gcode"),
+    ("m928 log.gcode", "M928 log.gcode"),
+    ("m16 My Printer", "M16 My Printer"),
+    ("m550 My Printer", "M550 My Printer"),
+    ("m117 Hello World", "M117 Hello World"),
+    ("m117Hello", "M117Hello"),
+    ("m118 Done", "M118 Done"),
+])
+def test_manual_command_keeps_the_case_of_names_and_texts(command, expected):
+    assert utils.format_manual_command(command) == expected
+
+@pytest.mark.parametrize("command, expected", [
+    ("g1 x10 f1000", "G1 X10 F1000"),
+    ("m300 s440", "M300 S440"),
+    ("m20", "M20"),
+    ("", ""),
+])
+def test_other_manual_commands_are_upper_case(command, expected):
+    assert utils.format_manual_command(command) == expected
+
+def test_spaces_around_a_manual_command_are_removed():
+    assert utils.format_manual_command("  m23 a.gcode ") == "M23 a.gcode"
+
 def test_generate_new_filename_without_truncation():
     simulate_printing_and_validate_result(
         repeat_count=12,

@@ -17,6 +17,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `MKSOutputDevicePlugin.py`: creates and removes the device when the active printer changes
 - `MKSOutputDevice.py`: connection, printer commands, file names, upload state, messages
 - `MKSUploader.py`: HTTP upload in a worker thread. Must not import Cura, Uranium or Qt
+- `MKSOutputController.py`: sends commands typed on the monitor page. Cura upper-cases the whole
+  line. This keeps file names and messages as typed, see #414
 - `MachineConfig.py`, `qml/MachineConfig.qml`: printer settings, stored in the printer metadata
 - `qml/MonitorItem.qml`: monitor page
 - `MKSPreview.py`, `encoders/`: preview images added to the G-code
@@ -34,17 +36,19 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   seconds while connected, and after a lost connection the timer stops until the user connects
   again. Closing the connection empties the command queue. The timer is stopped during an upload,
   and every way out of an upload must start it again.
-- The known printer state can be old. `M23` with its `M24` is sent only after a new `M997` answer
-  says idle, and is dropped after about 30 seconds without one. An upload asks for a new state
-  first if the last answer is older than 4 seconds, also after a dialog. Collect everything that
-  the upload needs before the wait, because Cura can slice again.
-- `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
+- The known printer state can be old. `M23` with its `M24`, or `M32`, is sent only after a new
+  `M997` answer says idle, and is dropped after about 30 seconds without one. An upload asks for a
+  new state first if the last answer is older than 4 seconds, also after a dialog. Collect
+  everything that the upload needs before the wait, because Cura can slice again.
+- `M20` lists files, `M23` selects a file, `M24` starts printing, `M32` does both, `M997` returns
+  the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
   Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
   case-sensitively, and Qt 6.10 sends them in lowercase, see #422.
 
 ## Rules that protect the user's files and prints
 
+- `M25`, `M26`, `M112`, `M524`, another chosen file or an upload cancel a print that still waits.
 - Check a file name only after `MKSUploader.sanitize_filename()`, and ignore upper/lower case.
 - Start a print automatically only after a confirmed upload, and only that file.
 - Refuse a second upload before changing any state (`_is_upload_running()`).
