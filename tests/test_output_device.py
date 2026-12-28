@@ -1474,3 +1474,17 @@ def test_only_the_last_file_is_started_with_m23_and_m32(env, first, last):
     for command in first + last:
         send_manual_command(env, command)
     assert [command.lower() for command in env.commands()] == last
+
+
+@pytest.mark.parametrize("start", [["m23 a.gcode", "m24"], ["m32 !a.gcode#"]])
+@pytest.mark.parametrize("stop", ["m25", "m26", "m112", "m524"])
+def test_stop_commands_cancel_a_waiting_print(env, start, stop):
+    for command in start:
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    send_manual_command(env, stop)
+    env.device.write_socket_data()
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent(stop.upper() + "\r\n") == 1
+    assert env.sent("M23") == env.sent("M24") == env.sent("M32") == 0

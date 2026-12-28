@@ -61,6 +61,9 @@ PRINT_CHECK_TIMEOUT = 30
 # it prints.
 SELECT_FILE_COMMANDS = ("M23", "M32")
 
+# Pause, stop, emergency stop and abort. A print that still waits must not start after them.
+STOP_COMMANDS = ("M25", "M26", "M112", "M524")
+
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
     version = 3
@@ -896,7 +899,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
-            if isinstance(cmd, str) and self._is_command(cmd, "M26"):
+            if isinstance(cmd, str) and self._is_command(cmd, *STOP_COMMANDS):
                 self._take_print_start()  # stop must not be followed by a start
             if isinstance(cmd, str) and self._is_command(cmd, *SELECT_FILE_COMMANDS):
                 # Only the last chosen file is started, and only after a new status answer
