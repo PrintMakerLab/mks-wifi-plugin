@@ -655,6 +655,34 @@ Cura.MachineAction {
                         }
                     }
 
+                    Row {
+                        anchors
+                        {
+                            left: parent.left
+                            right: parent.right
+                        }
+
+                        UM.Label {
+                            width: Math.round(parent.width * 0.5)
+                            height: debugLog.height
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            text: catalog.i18nc("@label", "Log printer communication (for troubleshooting)")
+
+                            enabled: mksSupport.checked
+                        }
+                        UM.CheckBox {
+                            id: debugLog
+                            checked: manager.isDebugLogEnabled()
+
+                            onCheckedChanged: {
+                                manager.setDebugLog(debugLog.checked)
+                            }
+
+                            enabled: mksSupport.checked
+                        }
+                    }
+
                     //camera view (experimental), begining
                     Row {
                         anchors
@@ -783,6 +811,7 @@ Cura.MachineAction {
                     mksScreenshotSupport.checked = false
                     manager.pluginDisable()
                     updateIntervalInput.text = manager.getUpdateInterval()
+                    debugLog.checked = false
                 }
             }
         }

@@ -548,6 +548,16 @@ def test_reconnect_attempts_use_the_interval(env):
     assert env.device._update_timer.active
 
 
+def test_reconnect_is_logged_without_the_debug_log(env):
+    env.device.connect()
+    env.connected = False
+    env.module.Logger.log.reset_mock()
+    env.device._update()
+    lines = [call.args[1] for call in env.module.Logger.log.call_args_list]
+    assert "MKS wifi reconnecting" in lines
+    assert any(line.startswith("MKS socket connecting to ") for line in lines)
+
+
 def test_established_connection_does_not_start_the_timer_during_an_upload(env, send):
     env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
     env.device.connect()
@@ -1567,3 +1577,121 @@ def test_waiting_print_starts_when_the_waiting_upload_is_cancelled(old_status, s
     env.device.read_line("M997 IDLE")
     env.device.write_socket_data()
     assert env.sent(start[0].split()[0].upper()) == 1
+
+
+# -- debug log ----------------------------------------------------------------
+
+DEBUG_LOG = "mks_debug_log"
+
+
+def receive(env, line):
+    """One line from the printer, through the socket"""
+    env.device._socket.canReadLine.side_effect = [True, False]
+    env.device._socket.readLine.return_value.data.return_value = line + b"\r\n"
+    env.device.on_read()
+
+
+def traffic(env):
+    """What was logged about sent and received data"""
+    lines = [call.args[1] for call in env.module.Logger.log.call_args_list]
+    return [line for line in lines if line.startswith(("_send_data: ", "mks recv: "))]
+
+
+def test_traffic_is_not_logged_by_default(env):
+    env.device.write_socket_data()
+    receive(env, b"M997 IDLE")
+    assert traffic(env) == []
+
+
+def test_traffic_is_logged_when_the_setting_is_on(env):
+    env.metadata[DEBUG_LOG] = "true"
+    env.device.write_socket_data()
+    receive(env, b"M997 IDLE")
+    assert traffic(env) == ["_send_data: M105  M997  ", "mks recv: M997 IDLE"]
+
+
+def test_debug_log_setting_is_used_at_once(env):
+    env.metadata[DEBUG_LOG] = "true"
+    receive(env, b"M997 IDLE")
+    del env.metadata[DEBUG_LOG]
+    receive(env, b"M997 PAUSE")
+    assert traffic(env) == ["mks recv: M997 IDLE"]
+
+
+def test_printer_works_without_the_debug_log(env):
+    env.device.write_socket_data()
+    receive(env, b"M997 PRINTING")
+    assert env.sent("M105") == env.sent("M997") == 1
+    assert env.device._isPrinting
+
+
+def test_answer_is_handled_without_an_active_printer(env):
+    env.app.getGlobalContainerStack.return_value = None
+    receive(env, b"M997 PRINTING")
+    # on_read() hides exceptions, so check the result
+    assert env.device._isPrinting
+
+
+def start_print_from_sd_card(env):
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.write_socket_data()  # asks for the status first
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+
+
+def resume_print(env):
+    env.device.read_line("M997 PAUSE")
+    env.device.sendCommand("M24")
+    env.device.write_socket_data()
+
+
+@pytest.mark.parametrize("action, commands", [
+    (start_print_from_sd_card, ["M23 a.gcode", "M24"]), (resume_print, ["M24"])])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_print_commands_are_in_the_debug_log(env, action, commands, enabled):
+    if enabled:
+        env.metadata[DEBUG_LOG] = "true"
+    action(env)
+    for command in commands:
+        assert env.sent(command) == 1
+        assert sum(command in line for line in traffic(env)) == (1 if enabled else 0)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_status_request_before_an_upload_is_in_the_debug_log(old_status, enabled):
+    env = old_status
+    if enabled:
+        env.metadata[DEBUG_LOG] = "true"
+    env.module.Logger.log.reset_mock()
+    env.print_job("a")
+    assert env.sent("M997") == 1
+    assert [line.strip() for line in traffic(env)] == (["_send_data: M997"] if enabled else [])
+
+
+@pytest.mark.parametrize("answer", [b"B:50 /60 T0:oops /0 T1:0 /0 @:0", b"M997 \xff\xfe"])
+def test_parse_warning_shows_the_answer_without_the_debug_log(env, answer):
+    receive(env, b"M997 IDLE")
+    receive(env, answer)
+    warnings = [call.args[1] for call in env.module.Logger.logException.call_args_list]
+    assert len(warnings) == 1
+    assert repr(answer)[2:-1] in warnings[0]
+    assert "IDLE" not in warnings[0]
+
+
+def test_unreadable_answer_after_a_good_one_is_logged(env):
+    env.metadata[DEBUG_LOG] = "true"
+    bad = b"B:50 /60 T0:oops /0 T1:0 /0 @:0"
+    env.device._socket.canReadLine.side_effect = [True, True, False]
+    env.device._socket.readLine.return_value.data.side_effect = [b"M997 IDLE\r\n", bad + b"\r\n"]
+    env.device.on_read()
+    warnings = [call.args[1] for call in env.module.Logger.logException.call_args_list]
+    assert len(warnings) == 1
+    assert "oops" in warnings[0] and "IDLE" not in warnings[0]
+    assert traffic(env) == ["mks recv: M997 IDLE", "mks recv: " + bad.decode()]
+
+
+def test_nothing_is_logged_when_nothing_else_is_sent(env):
+    env.metadata[DEBUG_LOG] = "true"
+    env.device.sendCommand("M24")  # written on its own, the rest stays empty
+    env.device.write_socket_data()
+    assert [line.strip() for line in traffic(env)] == ["_send_data: M24"]

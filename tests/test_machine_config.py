@@ -41,7 +41,8 @@ def config() -> SimpleNamespace:
     machine = module.MachineConfig()
     plugin = MagicMock()
     machine._network_plugin = plugin
-    return SimpleNamespace(machine=machine, metadata=stack.metadata, plugin=plugin)
+    return SimpleNamespace(machine=machine, metadata=stack.metadata, plugin=plugin,
+                           application=application)
 
 
 @pytest.mark.parametrize("stored", [None, "abc"])
@@ -132,3 +133,37 @@ def test_connect_to_another_address_changes_the_printer(config):
     assert config.metadata[CURRENT_IP] == "192.168.0.11"
     config.plugin.mks_current_ip_check.assert_called_once_with()
     config.plugin.mks_reconnect_current_printer.assert_not_called()
+
+
+DEBUG_LOG = "mks_debug_log"
+
+
+def test_debug_log_is_off_by_default(config):
+    assert config.machine.isDebugLogEnabled() is False
+
+
+def test_debug_log_is_saved_and_removed(config):
+    config.machine.setDebugLog("true")
+    assert config.metadata[DEBUG_LOG] == "true"
+    assert config.machine.isDebugLogEnabled() is True
+
+    config.machine.setDebugLog("false")
+    assert DEBUG_LOG not in config.metadata
+    assert config.machine.isDebugLogEnabled() is False
+
+
+def test_debug_log_without_an_active_printer(config):
+    config.application.getGlobalContainerStack.return_value = None
+
+    config.machine.setDebugLog("true")
+
+    assert config.machine.isDebugLogEnabled() is False
+    assert DEBUG_LOG not in config.metadata
+
+
+def test_disabling_the_plugin_turns_the_debug_log_off(config):
+    config.machine.setDebugLog("true")
+
+    config.machine.pluginDisable()
+
+    assert DEBUG_LOG not in config.metadata

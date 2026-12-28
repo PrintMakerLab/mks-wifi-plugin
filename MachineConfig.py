@@ -238,6 +238,8 @@ class MachineConfig(MachineAction):
             global_container_stack.removeMetaDataEntry(Constants.MAX_FILENAME_LEN)
             global_container_stack.setMetaDataEntry(Constants.UPDATE_INTERVAL, None)
             global_container_stack.removeMetaDataEntry(Constants.UPDATE_INTERVAL)
+            global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, None)
+            global_container_stack.removeMetaDataEntry(Constants.DEBUG_LOG)
             global_container_stack.setMetaDataEntry(Constants.SCREENSHOT_INDEX, None)
             global_container_stack.removeMetaDataEntry(Constants.SCREENSHOT_INDEX)
             global_container_stack.setMetaDataEntry(Constants.SIMAGE, None)
@@ -365,6 +367,24 @@ class MachineConfig(MachineAction):
             else:
                 global_container_stack.setMetaDataEntry(Constants.AUTO_MONITOR_TAB, None)
                 global_container_stack.removeMetaDataEntry(Constants.AUTO_MONITOR_TAB)
+
+    @pyqtSlot(result=bool)
+    def isDebugLogEnabled(self) -> bool:
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if global_container_stack:
+            return Constants.DEBUG_LOG in global_container_stack.getMetaData()
+        return False
+
+    @pyqtSlot(str)
+    def setDebugLog(self, is_debug_log_enabled: str) -> None:
+        # Only the presence of the key counts, so "off" has to remove it
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if global_container_stack:
+            if is_debug_log_enabled == "true":
+                global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, is_debug_log_enabled)
+            else:
+                global_container_stack.setMetaDataEntry(Constants.DEBUG_LOG, None)
+                global_container_stack.removeMetaDataEntry(Constants.DEBUG_LOG)
 
     @pyqtSlot(result=bool)
     def supportScreenshot(self):
