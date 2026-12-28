@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from PyQt6.QtNetwork import QTcpSocket
 from PyQt6.QtCore import QUrl, QTimer, pyqtSignal, pyqtProperty, pyqtSlot, QCoreApplication
 from queue import Queue
+from typing import Callable, Optional
 
 import re  # For escaping characters in the settings.
 import json
@@ -44,6 +45,17 @@ if catalog.hasTranslationLoaded():
 # Seconds after a cancelled or failed upload in which the printer may still report its
 # error. The WiFi module itself waits 10 seconds for more data.
 LATE_UPLOAD_ERROR_PERIOD = 15
+
+# Seconds after which the printer state is too old to decide about an upload. While polling with
+# the default update interval, the state is newer than that.
+MAX_STATUS_AGE = 4
+
+# Milliseconds to wait for a new state. Without an answer the last known state is used.
+STATUS_TIMEOUT = 5000
+
+# Seconds in which the printer has to report that it is idle, otherwise a waiting print is not
+# started. Nobody expects it to start much later.
+PRINT_CHECK_TIMEOUT = 30
 
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
@@ -114,6 +126,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._socket = None
         self._gl = None
         self._command_queue = Queue()
+        # When M997 was first sent for the print that waits in the queue
+        self._print_check_started_at: Optional[float] = None
+        self._print_allowed = False  # the answer was "idle"
         self._isPrinting = False
         self._isPause = False
         self._isSending = False
@@ -158,9 +173,19 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._ischanging = False
 
         self._update_timer = QTimer()
-        self._update_timer.setInterval(2000)
+        # Qt counts in milliseconds, the setting is in seconds
+        self._poll_interval: int = utils.DEFAULT_UPDATE_INTERVAL * 1000
+        self._update_timer.setInterval(self._poll_interval)
         self._update_timer.setSingleShot(False)
         self._update_timer.timeout.connect(self._update)
+        self._reconnect_enabled = True
+
+        self._status_answered_at: Optional[float] = None  # time of the last M997 answer
+        self._waiting_upload: Optional[Callable[[], object]] = None
+        self._status_timer = QTimer()
+        self._status_timer.setInterval(STATUS_TIMEOUT)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.timeout.connect(self._run_waiting_upload)
 
         self._preheat_timer = QTimer()
         self._preheat_timer.setSingleShot(True)
@@ -206,6 +231,17 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             "upload_disconnected": catalog.i18nc("@info:status", "Upload was cancelled, the connection to the printer was closed."),
             "print_not_started": catalog.i18nc("@info:status", "The file was sent, but the print could not be started: no connection to the printer."),
             "print_command_dropped": catalog.i18nc("@info:status", "The waiting print command was cancelled, because a new upload was started."),
+            "print_connection_closed": catalog.i18nc(
+                "@info:status",
+                "The print was not started, because the connection to the printer was closed."),
+            "connection_failed": catalog.i18nc(
+                "@info:status",
+                "Could not connect to the printer. Automatic reconnection is turned off."),
+            "print_printer_busy": catalog.i18nc(
+                "@info:status", "The print was not started, because the printer is busy."),
+            "print_printer_not_ready": catalog.i18nc(
+                "@info:status",
+                "The print was not started, because the printer did not report that it is ready."),
             "gcode_prepare": catalog.i18nc("@warning:status", "Please prepare G-code before exporting."),
             "connected": catalog.i18nc("@info:status", "TFT Connect succeed"),
             "error_1": catalog.i18nc("@info:status", "Error: Command can not send"),
@@ -241,8 +277,54 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         Logger.log("d", "MKS socket connecting to %s:%s" % (str(self._address), str(self._port)))
         self._setAcceptsCommands(True)
         self._socket.readyRead.connect(self.on_read)
+        self._socket.connected.connect(self._on_socket_connected)
+        self._socket.disconnected.connect(self._on_socket_disconnected)
         self.setConnectionState(ConnectionState.Connecting)
+        self._apply_update_interval()
+        # A tick without a connection tries again, so a slow network gets the whole interval
+        self._update_timer.setInterval(self._poll_interval)
         self._update_timer.start()
+
+    def _on_socket_connected(self) -> None:
+        # The first status request and the file list must not wait for a long interval
+        self._shorten_update_interval()
+
+    def _on_socket_disconnected(self) -> None:
+        # The next tick notices the lost connection and tries again. When the plugin closes the
+        # socket itself, connect() sets the interval again afterwards.
+        self._shorten_update_interval()
+
+    def _apply_update_interval(self) -> None:
+        stack = Application.getInstance().getGlobalContainerStack()
+        interval = utils.parse_update_interval(
+            stack.getMetaDataEntry(Constants.UPDATE_INTERVAL))
+        self._reconnect_enabled = interval != utils.NO_RECONNECT
+        # -1 only turns off the reconnect, the printer is still polled
+        if not self._reconnect_enabled:
+            interval = utils.DEFAULT_UPDATE_INTERVAL
+        self._poll_interval = interval * 1000
+
+    def _short_interval(self) -> int:
+        """Used after the connection is established and for commands, so that a long interval
+        does not delay them."""
+        return min(utils.DEFAULT_UPDATE_INTERVAL * 1000, self._poll_interval)
+
+    def _shorten_update_interval(self) -> None:
+        """Does not start the timer, because an upload may be running."""
+        # Setting the interval restarts a running timer, so only do it when it is needed.
+        # Otherwise several commands in a row would keep postponing the first one.
+        if self._update_timer.interval() > self._short_interval():
+            self._update_timer.setInterval(self._short_interval())
+
+    def reconnect_printer(self) -> None:
+        """Applies changed settings without cancelling a running upload."""
+        self._apply_update_interval()
+        # The upload keeps the timer stopped and starts it again when it ends
+        if self._is_upload_running():
+            self._shorten_update_interval()
+            return
+        self._close_connection()
+        self.connect()
 
     def disconnect(self):
         upload_running = self._is_upload_running()
@@ -263,7 +345,20 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._socket.close()
             # self._socket.abort()
         self._update_timer.stop()
+        self._drop_waiting_commands()
+        if self._waiting_upload is not None:
+            self._waiting_upload = None
+            self._status_timer.stop()
+            self._show_separate_message("upload_disconnected")
         self.setConnectionState(ConnectionState.Closed)
+
+    def _drop_waiting_commands(self) -> None:
+        """The next connection may come much later. An old M23 and M24 would start a print then."""
+        if self._take_print_start():
+            self._show_separate_message("print_connection_closed")
+        if self._drop_print_commands():
+            self._ischanging = False  # a waiting resume command, the print is still paused
+        self._command_queue = Queue()
 
     def getProperties(self):
         return self._properties
@@ -432,6 +527,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     @pyqtSlot()
     def selectFileToUplload(self):
+        if self._waiting_upload is not None:
+            return  # a second click
         active_machine = Application.getInstance().getGlobalContainerStack()
         active_machine.setMetaDataEntry(Constants.SAVE_PATH, "")
         if self._is_upload_running():
@@ -444,13 +541,15 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 filename = self.check_valid_filepath(filename)
                 if not filename:
                     return  # rename dialog was cancelled
-                if self.isBusy():
-                    self.isBusy_error_message()
-                    return
-                if self._is_upload_running():
-                    self.show_error_message(self._translations.get("error_2"))
-                else:
-                    self.uploadfunc(filename)
+                # The dialogs may have been open for a long time
+                if not self._wait_for_status(lambda: self._upload_selected_file(filename)):
+                    self._upload_selected_file(filename)
+
+    def _upload_selected_file(self, filename: str) -> None:
+        if self.isBusy():
+            self.isBusy_error_message()
+        else:
+            self.uploadfunc(filename)
 
     def show_dialog(self, filename, label, title):
         dialog = MKSDialog.MKSDialog()
@@ -544,6 +643,10 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._error_message = Message(message)
         self._error_message.show()
 
+    def _show_separate_message(self, key: str) -> None:
+        """Unlike show_error_message(), this does not hide the message about the last upload."""
+        Message(self._translations.get(key)).show()
+
     def show_progress_message(self):
         if self._application.getVersion().split(".")[0] < "4":
             Application.getInstance().showPrintMonitor.emit(True)
@@ -581,6 +684,33 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def _is_upload_running(self) -> bool:
         return self._progress_message is not None or self._uploader is not None
 
+    def _wait_for_status(self, upload: Callable[[], object]) -> bool:
+        """Asks for a new status if the known one is old. Returns True if the upload has to wait,
+        it is started later then. Somebody may have started a print at the printer."""
+        if self._waiting_upload is not None:
+            return True  # a second click
+        if (self._status_answered_at is None or not self.isSocketInConnectedState()
+                or time.monotonic() - self._status_answered_at <= MAX_STATUS_AGE):
+            return False
+        self._waiting_upload = upload
+        self._socket.write(b"M997\r\n")
+        self._status_timer.start()
+        return True
+
+    def _on_status_answer(self) -> None:
+        self._status_answered_at = time.monotonic()
+        if self._waiting_upload is not None:
+            # Not directly: the upload may open a dialog, and the parser would have to wait
+            self._application.callLater(self._run_waiting_upload)
+
+    def _run_waiting_upload(self) -> None:
+        upload = self._waiting_upload
+        if upload is None:
+            return  # already started or cancelled
+        self._waiting_upload = None
+        self._status_timer.stop()
+        upload()
+
     def _prepare_upload(self):
         self._update_timer.stop()
         self._isSending = True
@@ -601,6 +731,42 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             else:
                 self._command_queue.put(command)
         return dropped
+
+    def _take_print_start(self) -> list[str]:
+        """Removes M23 and the M24 after it from the queue and returns them. A single M24 resumes
+        a paused print, so it stays in the queue."""
+        start = []
+        others = []
+        select_found = False
+        while not self._command_queue.empty():
+            command = self._command_queue.get()
+            if command.startswith("M23"):
+                select_found = True
+                start.append(command)
+            elif select_found and command.startswith("M24"):
+                select_found = False
+                start.append(command)
+            else:
+                others.append(command)
+        for command in others:
+            self._command_queue.put(command)
+        return start
+
+    def _is_print_check_expired(self) -> bool:
+        return (self._print_check_started_at is not None
+                and time.monotonic() - self._print_check_started_at >= PRINT_CHECK_TIMEOUT)
+
+    def _check_waiting_print(self) -> None:
+        """Decides with a new status answer if the waiting print may start. The known state can be
+        old, and somebody may have started a print on the screen of the printer."""
+        if self._print_check_started_at is None:
+            return
+        self._print_allowed = not self.isBusy()
+        if self.isBusy():
+            self._print_check_started_at = None
+            if self._take_print_start():
+                Logger.log("w", "The printer is busy, dropped the waiting print command")
+                self._show_separate_message("print_printer_busy")
 
     def _abort_upload(self):
         """Stops the running upload, if any. Does not touch the update timer."""
@@ -704,19 +870,33 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def sendCommand(self, cmd):
         self._sendCommand(cmd)
 
+    @staticmethod
+    def _command_names(text: str) -> list[str]:
+        """The command of every line, without its parameters. A file name can contain "M20"."""
+        return re.findall(r"^\s*([A-Z]\d+)", text, re.MULTILINE)
+
     def _sendCommand(self, cmd):
-        in_cmd = "G28" in cmd or "G0" in cmd
-        if self._ischanging and in_cmd:
+        # A list holds one command per entry and is only compared with whole entries
+        names = self._command_names(cmd) if isinstance(cmd, str) else cmd
+        if self._ischanging and ("G28" in names or "G0" in names):
             return
-        if self.isBusy() and "M20" in cmd:
+        if self.isBusy() and "M20" in names:
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
+            if isinstance(cmd, str) and cmd.startswith("M26"):
+                self._take_print_start()  # stop must not be followed by a start
+            if isinstance(cmd, str) and cmd.startswith("M23"):
+                # Only the last chosen file is started, and only after a new status answer
+                self._take_print_start()
+                self._print_check_started_at = None
+                self._print_allowed = False
             if isinstance(cmd, str):
                 self._command_queue.put(cmd + "\r\n")
             elif isinstance(cmd, list):
                 for each_command in cmd:
                     self._command_queue.put(each_command + "\r\n")
+            self._shorten_update_interval()
 
     @pyqtProperty(int, notify = connectionStateChanged)
     def connectionState(self) -> "ConnectionState":
@@ -747,6 +927,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if self._is_upload_running():
             self.show_error_message(self._translations.get("error_2"))
             return
+        if self._waiting_upload is not None:
+            return  # a second click
         self.writeStarted.emit(self)
         active_build_plate = Application.getInstance().getMultiBuildPlateModel(
         ).activeBuildPlate
@@ -754,7 +936,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if not hasattr(scene, "gcode_dict"):
             self.setInformation(self._translations.get("gcode_prepare"))
             return False
-        self._gcode = []
+        gcode_lines = []
         gcode_dict = getattr(scene, "gcode_dict")
         gcode_list = gcode_dict.get(active_build_plate, None)
         if gcode_list is not None:
@@ -762,20 +944,32 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             for gcode in gcode_list:
                 if gcode[:len(self._setting_keyword)] == self._setting_keyword:
                     has_settings = True
-                self._gcode.append(gcode)
+                gcode_lines.append(gcode)
             # Serialise the current container stack and put it at the end of the file.
             if not has_settings:
                 settings = self._serialiseSettings(
                     Application.getInstance().getGlobalContainerStack())
-                self._gcode.append(settings)
+                gcode_lines.append(settings)
         else:
             self.setInformation(self._translations.get("gcode_prepare"))
             return False
 
         Logger.log("d", "mks ready for print")
-        self.startPrint()
+        job_name = Application.getInstance().getPrintInformation().jobName
 
-    def startPrint(self):
+        def start_print() -> None:
+            self._gcode = gcode_lines
+            self.startPrint(job_name)
+
+        # Cura can slice again or show another plate during the wait, so all data of the print is
+        # collected before
+        if not self._wait_for_status(start_print):
+            start_print()
+
+    def startPrint(self, job_name: Optional[str] = None):
+        if self._is_upload_running():
+            self.show_error_message(self._translations.get("error_2"))
+            return
         global_container_stack = CuraApplication.getInstance(
         ).getGlobalContainerStack()
         if not global_container_stack:
@@ -797,19 +991,29 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 self._translations.get("file_send_failed2"))
             self._error_message.show()
             return
-        job_name = Application.getInstance().getPrintInformation(
-        ).jobName.strip()
+        if job_name is None:
+            job_name = Application.getInstance().getPrintInformation().jobName
+        job_name = job_name.strip()
         if job_name == "":
             job_name = "cura_file"
         filename = "%s.gcode" % job_name
 
+        dialog_opened_at = time.monotonic()
         filename = self.check_valid_filename(filename)
+        gcode_lines = self._gcode
 
-        if self.isBusy():
-            self.isBusy_error_message()
-            return
-        if filename != "":
-            self._startPrint(filename)
+        def upload() -> None:
+            if self.isBusy():
+                self.isBusy_error_message()
+                return
+            if filename != "":
+                self._gcode = gcode_lines
+                self._startPrint(filename)
+
+        # The status was checked before the dialog, so only ask again when it was open for long
+        dialog_was_long = time.monotonic() - dialog_opened_at > MAX_STATUS_AGE
+        if filename == "" or not dialog_was_long or not self._wait_for_status(upload):
+            upload()
 
     def _messageBoxCallback(self, button):
         if button == QMessageBox.StandardButton.Yes:
@@ -941,34 +1145,64 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _update(self):
         if self.isSocketInConnectedState():
+            had_commands = not self._command_queue.empty()
             self.write_socket_data()
-        else:
+            # The interval of the user starts after the first answer of the printer. A tick with
+            # commands asks for no status, so the next one follows soon to show their effect.
+            if (not had_commands and self._connection_state == ConnectionState.Connected
+                    and self._update_timer.interval() != self._poll_interval):
+                self._update_timer.setInterval(self._poll_interval)
+        elif self._reconnect_enabled:
             Logger.log("d", "MKS wifi reconnecting")
             # Not disconnect(): it would hide the message about the last upload
             self._close_connection()
             self.connect()
+        elif (self._socket is None
+              or self._socket.state() == QTcpSocket.SocketState.UnconnectedState):
+            Logger.log("d", "MKS wifi connection lost, automatic reconnection is off")
+            was_connecting = self._connection_state == ConnectionState.Connecting
+            self._close_connection()
+            if was_connecting:
+                self._show_separate_message("connection_failed")
+            # A second close would disconnect readyRead again, which raises TypeError
+            self._socket = None
 
     def write_socket_data(self):
         if self._socket is None:
             Logger.log("w", "Socket not found") 
             return
-        _send_data = ("M105\r\nM997\r\n", "")[self._command_queue.qsize() > 0]
+        print_start = self._take_print_start()
+        print_waits = bool(print_start) and not self._print_allowed
+        if print_waits and self._is_print_check_expired():
+            Logger.log("w", "The printer did not report idle, dropped the waiting print command")
+            self._print_check_started_at = None
+            self._show_separate_message("print_printer_not_ready")
+            print_start = []
+            print_waits = False
+        request_status = print_waits or not (print_start or self._command_queue.qsize())
+        _send_data = "M105\r\nM997\r\n" if request_status else ""
+        if print_start and not print_waits:
+            for command in print_start:
+                self._socket.write(command.encode(sys.getfilesystemencoding()))
+            self._print_check_started_at = None
         if self.isBusy():
             _send_data += "M994\r\nM992\r\nM27\r\n"
         while self._command_queue.qsize() > 0:
             _queue_data = self._command_queue.get()
-            if "M23" in _queue_data:
+            names = self._command_names(_queue_data)
+            if "M24" in names:
                 self._socket.write(
                     _queue_data.encode(sys.getfilesystemencoding()))
                 continue
-            if "M24" in _queue_data:
-                self._socket.write(
-                    _queue_data.encode(sys.getfilesystemencoding()))
-                continue
-            if self.isBusy() and "M20" in _queue_data:
+            if self.isBusy() and "M20" in names:
                 self._file_list_needed = True
                 continue
             _send_data += _queue_data
+        if print_waits:
+            for command in print_start:
+                self._command_queue.put(command)
+            if self._print_check_started_at is None:
+                self._print_check_started_at = time.monotonic()
         if self.isSocketInConnectedState():
             Logger.log("d", "_send_data: %s" % _send_data.replace("\r", " ").replace("\n", " ")) 
             self._socket.write(_send_data.encode(sys.getfilesystemencoding()))
@@ -1071,6 +1305,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         printer.updateState(job_state)
         if self._isPrinting:
             self._ischanging = False
+        if job_state != "offline":  # an unknown answer says nothing about the printer
+            self._check_waiting_print()
+            self._on_status_answer()
 
     def printer_update_printing_filename(self, info):
         if self.isBusy() and info.rfind("/") != -1:
@@ -1100,6 +1337,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._printing_progress = 0
             totaltime = self._printing_time
         self.printer_get_print_job().updateTimeTotal(totaltime)
+
+    @staticmethod
+    def _is_file_name(line: str) -> bool:
+        # The answer with the name of the printed file has a path and a size: "1:/a.gcode;123"
+        return (line.lower().endswith(("gcode", "gco", ".g"))
+                and not any(character in line for character in ":/;"))
 
     def printer_file_list_parse(self, info):
         if 'Begin file list' in info:
@@ -1139,7 +1382,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._update_timer.start()
 
     def read_line(self, line):
-        if "T" in line and "B" in line and "T0" in line:
+        # First, because a file name can look like another answer, for example "BOLT01.gcode"
+        # or "M27_nut.gcode". A file missing in the list could be overwritten without a question.
+        if self._sdFileList and self._is_file_name(line):
+            self.printer_file_list_parse(line)
+            return
+        if "B:" in line and "T0:" in line:
             self.printer_info_update(line)
             return
         if line.startswith("M997"):

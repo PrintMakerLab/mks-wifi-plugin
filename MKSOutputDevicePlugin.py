@@ -87,6 +87,13 @@ class MKSOutputDevicePlugin(QObject, OutputDevicePlugin):
                 address = active_machine.getMetaDataEntry(Constants.CURRENT_IP)
                 self.addPrinter(address)
 
+    def mks_reconnect_current_printer(self) -> None:
+        # Creating the device again, as mks_current_ip_check() does, would cancel an upload
+        if self._current_printer:
+            self._current_printer.reconnect_printer()
+        else:
+            self.mks_current_ip_check()
+
     def start(self):
         Logger.log("d", "start called")
         # self.startDiscovery()
@@ -145,7 +152,7 @@ class MKSOutputDevicePlugin(QObject, OutputDevicePlugin):
         Logger.log("d", "mks_remove_printer_from_list %s" % (address))
         active_machine = Application.getInstance().getGlobalContainerStack()
 
-        if active_machine.getMetaDataEntry(Constants.CURRENT_IP) == self._current_printer:
+        if active_machine.getMetaDataEntry(Constants.CURRENT_IP) == address:
             active_machine.setMetaDataEntry(Constants.CURRENT_IP, None)
             active_machine.removeMetaDataEntry(Constants.CURRENT_IP)
 

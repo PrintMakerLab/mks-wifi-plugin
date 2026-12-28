@@ -4,66 +4,24 @@
 # Tests for the upload handling in MKSOutputDevice. Cura, Uranium and PyQt6 are
 # replaced by small stand-ins, so they do not need to be installed.
 
-import importlib
-import os
-import sys
-import types
 from queue import Queue
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
-
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACKAGE = "mks_plugin_under_test"
-
-STUBBED_MODULES = [
-    "UM", "UM.i18n", "UM.Application", "UM.Logger", "UM.Signal", "UM.Message", "UM.Settings",
-    "UM.Settings.InstanceContainer", "UM.Resources",
-    "cura", "cura.PrinterOutput", "cura.PrinterOutput.PrinterOutputDevice", "cura.CuraApplication",
-    "cura.PrinterOutput.NetworkedPrinterOutputDevice", "cura.PrinterOutput.Models",
-    "cura.PrinterOutput.Models.PrinterOutputModel", "cura.PrinterOutput.Models.PrintJobOutputModel",
-    "cura.PrinterOutput.GenericOutputController", "cura.Machines", "cura.Machines.ContainerTree",
-    "PyQt6", "PyQt6.QtWidgets", "PyQt6.QtNetwork", "PyQt6.QtCore",
-]
-
-
-def load_module():
-    stubs = {name: MagicMock() for name in STUBBED_MODULES}
-    stubs["UM.i18n"].i18nCatalog.return_value.i18nc.side_effect = lambda context, text: text
-    stubs["UM.Signal"].signalemitter = lambda cls: cls
-    stubs["UM.Message"].Message = MagicMock(side_effect=lambda *args, **kwargs: MagicMock())
-    stubs["cura.PrinterOutput.NetworkedPrinterOutputDevice"].NetworkedPrinterOutputDevice = FakeBaseDevice
-    stubs["PyQt6.QtWidgets"].QDialog = type("QDialog", (), {})
-    for decorator in ("pyqtSlot", "pyqtProperty"):
-        setattr(stubs["PyQt6.QtCore"], decorator, lambda *args, **kwargs: lambda func: func)
-
-    package = types.ModuleType(PACKAGE)
-    package.__path__ = [REPO_ROOT]
-    stubs[PACKAGE] = package
-    # patch.dict restores sys.modules, so other tests are not affected
-    with patch.dict(sys.modules, stubs):
-        return importlib.import_module(PACKAGE + ".MKSOutputDevice")
-
-
-class FakeBaseDevice:
-    def __init__(self, **kwargs):
-        self.writeStarted = MagicMock()
-        self.setInformation = MagicMock()
-
-    def _ignore(self, *args):
-        pass
-
-    setPriority = setName = setShortDescription = setDescription = setIconName = setConnectionText = _ignore
-    _setAcceptsCommands = _ignore
+from plugin_loader import load_plugin_module
 
 
 class FakeTimer:
     def __init__(self, active):
         self.active = active
+        self.intervals = []  # every value that was set, the last one is used
         self.timeout = MagicMock()
 
+    def interval(self):
+        return self.intervals[-1]
+
     def setInterval(self, interval):
-        pass
+        self.intervals.append(interval)
 
     def setSingleShot(self, single_shot):
         pass
@@ -80,7 +38,7 @@ class Env:
 
     def __init__(self, tmp_path):
         self.tmp_path = tmp_path
-        self.module = load_module()
+        self.module = load_plugin_module("MKSOutputDevice")
         self.metadata = {}
         self.now = 1000
         self.uploads = []
@@ -538,3 +496,855 @@ def test_status_updates_continue_when_printer_is_busy(env):
     env.print_job("a")
     assert env.uploads == []
     assert env.device._update_timer.active
+
+
+def socket_connects(env):
+    """Calls the handler of the connected signal, like Qt does"""
+    env.device._socket.connected.connect.call_args.args[0]()
+
+
+def printer_answers(env):
+    """The first answer after connecting changes the state and asks for the file list"""
+    env.device._socket.canReadLine.return_value = False
+    env.device.on_read()
+
+
+@pytest.mark.parametrize("stored, short, polling, reconnect", [
+    (None, 2000, 2000, True), ("1", 1000, 1000, True), ("10", 2000, 10000, True),
+    ("60", 2000, 60000, True), ("abc", 2000, 2000, True), ("-1", 2000, 2000, False)])
+def test_update_interval_is_used_after_connecting(env, stored, short, polling, reconnect):
+    if stored is not None:
+        env.metadata[env.module.Constants.UPDATE_INTERVAL] = stored
+    timer = env.device._update_timer
+    env.device.connect()
+    assert timer.interval() == polling  # a slow network needs time to connect
+    assert timer.active
+    assert env.device._reconnect_enabled is reconnect
+
+    socket_connects(env)
+    assert timer.interval() == short
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert timer.interval() == short  # no answer yet
+
+    printer_answers(env)
+    assert timer.interval() == short
+    env.device._update()
+    assert env.sent("M20") == 1
+    assert timer.interval() == short  # a status request follows soon
+    env.device._update()
+    assert env.sent("M997") == 2
+    assert timer.interval() == polling
+
+
+def test_reconnect_attempts_use_the_interval(env):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
+    env.device.connect()
+    env.connected = False
+    env.module.QTcpSocket.reset_mock()
+    env.device._update()
+    env.module.QTcpSocket.assert_called_once_with()
+    assert env.device._update_timer.interval() == 60000
+    assert env.device._update_timer.active
+
+
+def test_established_connection_does_not_start_the_timer_during_an_upload(env, send):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
+    env.device.connect()
+    send("a")
+    socket_connects(env)
+    assert env.device._update_timer.interval() == 2000
+    assert not env.device._update_timer.active
+
+
+def socket_disconnects(env):
+    """Calls the handler of the disconnected signal, like Qt does"""
+    env.connected = False
+    env.device._socket.disconnected.connect.call_args.args[0]()
+
+
+def connect_and_poll(env, interval):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = interval
+    env.device.connect()
+    socket_connects(env)
+    printer_answers(env)
+    env.device._update()  # sends M20
+    env.device._update()
+
+
+def test_command_does_not_wait_for_a_long_interval(env):
+    connect_and_poll(env, "60")
+    timer = env.device._update_timer
+    assert timer.interval() == 60000
+    env.device.sendCommand("M25")
+    assert timer.interval() == 2000
+    changes = len(timer.intervals)
+    env.device.sendCommand("M106")
+    # setInterval() restarts a running QTimer, so it would delay the first command
+    assert len(timer.intervals) == changes
+    env.device._update()
+    assert env.sent("M25") == env.sent("M106") == 1
+    assert timer.interval() == 2000
+    # The monitor has to show the effect of the command soon
+    status_requests = env.sent("M997")
+    env.device._update()
+    assert env.sent("M997") == status_requests + 1
+    assert timer.interval() == 60000
+
+
+def test_lost_connection_is_noticed_quickly_with_a_long_interval(env):
+    connect_and_poll(env, "60")
+    timer = env.device._update_timer
+    socket_disconnects(env)
+    assert timer.interval() == 2000
+    assert timer.active
+    env.device._update()  # the first retry, further ones use the interval of the user
+    assert timer.interval() == 60000
+
+
+def test_lost_connection_does_not_start_the_timer_during_an_upload(env, send):
+    connect_and_poll(env, "60")
+    send("a")
+    socket_disconnects(env)
+    assert not env.device._update_timer.active
+    env.uploads[0].finish()
+    assert env.device._update_timer.interval() == 2000
+    assert env.device._update_timer.active
+
+
+def test_command_keeps_a_shorter_interval(env):
+    connect_and_poll(env, "1")
+    timer = env.device._update_timer
+    changes = len(timer.intervals)
+    env.device.sendCommand("M25")
+    env.device._update()
+    assert env.sent("M25") == 1
+    assert timer.interval() == 1000
+    assert len(timer.intervals) == changes
+
+
+def test_command_during_an_upload_does_not_start_the_timer(env, send):
+    connect_and_poll(env, "60")
+    send("a")
+    env.device.sendCommand("M106")
+    assert env.commands() == ["M106"]
+    assert not env.device._update_timer.active
+
+
+@pytest.fixture
+def no_reconnect(env):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "-1"
+    env.device.connect()
+    env.connected = False
+    return env
+
+
+def set_socket_state(env, name):
+    state = getattr(env.module.QTcpSocket.SocketState, name)
+    env.device._socket.state.return_value = state
+
+
+def test_lost_connection_stays_closed(no_reconnect):
+    env = no_reconnect
+    set_socket_state(env, "UnconnectedState")
+    socket = env.device._socket
+    env.device._update()
+    socket.close.assert_called_once_with()
+    assert env.device._socket is None
+    assert not env.device._update_timer.active
+    assert env.device._connection_state == env.module.ConnectionState.Closed
+    env.device.disconnect()  # the user removes the printer later
+    socket.readyRead.disconnect.assert_called_once()
+
+
+def test_old_commands_are_not_sent_after_a_lost_connection(no_reconnect):
+    env = no_reconnect
+    env.connected = True
+    env.device.sendCommand("M23 a.gcode")
+    env.device.sendCommand("M24")
+    old_socket = env.device._socket
+    env.connected = False
+    set_socket_state(env, "UnconnectedState")
+    env.device._update()
+
+    # The user clicks Connect later
+    env.module.QTcpSocket.return_value = MagicMock()
+    env.device.reconnect_printer()
+    env.connected = True
+    env.device._update()
+    assert env.device._socket is not old_socket
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.sent("M997") == 1
+
+
+@pytest.mark.parametrize("state", ["HostLookupState", "ConnectingState"])
+def test_slow_first_connection_is_not_closed(no_reconnect, state):
+    env = no_reconnect
+    set_socket_state(env, state)
+    socket = env.device._socket
+    env.device._update()
+    socket.close.assert_not_called()
+    assert env.device._socket is socket
+    assert env.device._update_timer.active
+
+
+def test_commands_are_still_sent_without_reconnection(no_reconnect):
+    env = no_reconnect
+    env.connected = True
+    env.device.sendCommand("M24")
+    env.device._update()
+    assert env.sent("M24") == 1
+
+
+def test_connection_lost_during_upload_is_closed_afterwards(no_reconnect):
+    env = no_reconnect
+    env.print_job("a")
+    set_socket_state(env, "UnconnectedState")
+    env.uploads[0].finish()
+    env.device._update()
+    assert env.device._socket is None
+    assert not env.device._update_timer.active
+
+
+# -- reconnect after the settings were changed --------------------------------
+
+def test_reconnect_uses_the_new_interval(env):
+    old_socket = env.device._socket
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
+    env.device.reconnect_printer()
+    old_socket.close.assert_called()
+    assert env.device._socket is not old_socket
+    assert env.device._update_timer.interval() == 10000
+    assert env.device._update_timer.active
+
+
+def test_reconnect_does_not_stop_an_upload(env, send):
+    connect_and_poll(env, "2")
+    send("a")
+    socket = env.device._socket
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
+    env.device.reconnect_printer()
+    assert not env.uploads[0].cancelled
+    assert env.device._socket is socket
+    assert not env.device._update_timer.active
+    env.uploads[0].finish()
+    assert env.device._update_timer.active
+    assert env.device._update_timer.interval() == 2000  # the file list is requested first
+    env.device._update()
+    env.device._update()
+    assert env.device._update_timer.interval() == 10000
+
+
+# -- commands of a closed connection ------------------------------------------
+
+PRINT_LOST = "The print was not started, because the connection to the printer was closed."
+
+
+def lose_connection(env):
+    env.connected = False
+    set_socket_state(env, "UnconnectedState")
+    env.module.QTcpSocket.return_value = MagicMock()  # the next connection
+    env.device._update()
+
+
+@pytest.mark.parametrize("interval", ["2", "-1"])
+def test_waiting_commands_are_dropped_with_the_connection(env, interval):
+    connect_and_poll(env, interval)
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.sendCommand("G28")
+    lose_connection(env)
+    assert env.messages() == [PRINT_LOST]
+
+    if interval == "-1":
+        env.device.reconnect_printer()  # the user clicks Connect
+    env.connected = True
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert env.sent("M23") == env.sent("M24") == env.sent("G28") == 0
+    assert env.messages() == [PRINT_LOST]
+
+
+@pytest.mark.parametrize("interval", ["2", "-1"])
+def test_no_message_when_no_print_was_waiting(env, interval):
+    connect_and_poll(env, interval)
+    env.device.sendCommand("G28")
+    lose_connection(env)
+    assert env.commands() == []
+    assert env.messages() == []
+
+
+def test_user_sees_the_lost_print_after_a_disconnect(env):
+    connect_and_poll(env, "2")
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.disconnect()
+    assert env.messages() == [PRINT_LOST]
+    assert env.device._error_message is None  # disconnect() hides this one
+
+
+def test_lost_print_does_not_hide_the_upload_result(env, send):
+    connect_and_poll(env, "2")
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.uploads[0].finish()
+    upload_result = env.device._error_message
+    lose_connection(env)
+    assert env.messages()[-1] == PRINT_LOST
+    upload_result.hide.assert_not_called()
+    assert env.device._error_message is upload_result
+
+
+def test_lost_resume_command_does_not_block_movements(env):
+    connect_and_poll(env, "2")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    lose_connection(env)
+    env.connected = True
+    env.device.sendCommand("G28")
+    assert env.commands() == ["G28"]
+
+
+@pytest.mark.parametrize("end", ["cancel", "fail"])
+def test_shorter_interval_is_used_right_after_an_upload(env, send, end):
+    connect_and_poll(env, "60")
+    send("a")
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "1"
+    env.device.reconnect_printer()
+    assert not env.device._update_timer.active
+    if end == "cancel":
+        env.device._cancelSendGcode(None, None)
+    else:
+        env.uploads[0].finish("failed")
+    assert env.device._update_timer.active
+    assert env.device._update_timer.interval() == 1000
+
+
+# -- first connection fails without automatic reconnection ---------------------
+
+NOT_CONNECTED = "Could not connect to the printer. Automatic reconnection is turned off."
+
+
+def test_user_is_told_when_the_connection_fails(no_reconnect):
+    lose_connection(no_reconnect)
+    assert no_reconnect.messages() == [NOT_CONNECTED]
+
+
+def test_lost_connection_is_not_reported_as_a_failed_one(env):
+    connect_and_poll(env, "-1")
+    lose_connection(env)
+    assert env.device._socket is None
+    assert env.messages() == []  # the plugin shows "disconnected"
+
+
+def test_failed_connection_is_not_reported_when_it_is_tried_again(env):
+    env.device.connect()
+    lose_connection(env)
+    assert env.messages() == []
+
+
+def test_failed_connection_does_not_hide_the_upload_result(no_reconnect, send):
+    env = no_reconnect
+    send("a")
+    env.uploads[0].finish()
+    upload_result = env.device._error_message
+    lose_connection(env)
+    assert env.messages()[-1] == NOT_CONNECTED
+    upload_result.hide.assert_not_called()
+
+
+# -- settings changed at an unusual moment -------------------------------------
+
+def test_reconnect_closes_the_old_connection_first(env):
+    connect_and_poll(env, "2")
+    old_socket = env.device._socket
+    env.module.QTcpSocket.return_value = MagicMock()
+    states = []
+    env.device.connectionStateChanged.emit.side_effect = (
+        lambda key: states.append(env.device._connection_state))
+    env.device.reconnect_printer()
+    old_socket.readyRead.disconnect.assert_called_once_with(env.device.on_read)
+    old_socket.close.assert_called()
+    state = env.module.ConnectionState
+    assert states == [state.Closed, state.Connecting]
+
+
+def test_reconnect_while_the_file_is_prepared_does_not_stop_the_upload(env):
+    connect_and_poll(env, "2")
+    socket = env.device._socket
+    env.module.QTcpSocket.return_value = MagicMock()
+    env.on_process_events(env.device.reconnect_printer)
+    env.print_job("a")
+    env.module.QCoreApplication.processEvents.assert_called()
+    assert env.names() == ["a.gcode"]
+    assert env.device._socket is socket
+    assert not env.device._update_timer.active
+
+
+# -- a print is only started on an idle printer --------------------------------
+
+PRINTER_BUSY = "The print was not started, because the printer is busy."
+
+
+def start_from_sd_card(env):
+    env.device.printSDFiles("", "", "a.gcode")
+
+
+def start_after_an_upload(env):
+    env.metadata[AUTO_PRINT] = "true"
+    env.print_job("a")
+    env.uploads[0].finish()
+
+
+@pytest.fixture(params=[start_from_sd_card, start_after_an_upload])
+def start_print(request, env):
+    """Both ways to start a file. The last known state is idle."""
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 IDLE")
+    env.device._socket.write.reset_mock()
+    return lambda: request.param(env)
+
+
+def test_print_starts_after_a_new_idle_answer(env, start_print):
+    start_print()
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.device._update_timer.interval() == 2000
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    env.device._update()
+    written = b"".join(call.args[0] for call in env.device._socket.write.call_args_list)
+    assert written.count(b"M23 a.gcode\r\nM24\r\n") == 1
+    assert env.sent("M23") == env.sent("M24") == 1
+    assert PRINTER_BUSY not in env.messages()
+
+
+@pytest.mark.parametrize("state", ["M997 PRINTING", "M997 PAUSE"])
+def test_print_is_not_started_on_a_busy_printer(env, start_print, state):
+    start_print()
+    env.device._update()
+    env.device.read_line(state)
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.messages().count(PRINTER_BUSY) == 1
+
+
+def test_print_waits_for_an_answer(env, start_print):
+    start_print()
+    env.device.read_line("M997 IDLE")  # answers a request from before the click
+    for _ in range(3):
+        env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.sent("M997") == 3
+
+
+def test_other_commands_do_not_wait_for_the_print(env, start_print):
+    start_print()
+    env.device.sendCommand("M106")
+    env.device._update()
+    assert env.sent("M106") == 1
+    assert env.commands() == ["M23 a.gcode", "M24"]
+
+
+@pytest.mark.parametrize("print_waiting", [False, True])
+def test_resume_is_sent_at_once(env, print_waiting):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    if print_waiting:
+        env.device.printSDFiles("", "", "a.gcode")
+    env.device.resumePrint()
+    env.device._update()
+    assert env.sent("M24") == 1
+    assert env.sent("M23") == 0
+
+
+def test_resume_is_kept_when_the_printer_is_busy(env):
+    connect_and_poll(env, "60")
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device._update()
+    env.device.resumePrint()
+    env.device.read_line("M997 PAUSE")
+    assert env.commands() == ["M24"]
+
+
+def test_only_the_last_chosen_file_is_started(env):
+    connect_and_poll(env, "60")
+    for name in ("a.gcode", "b.gcode"):
+        env.device.printSDFiles("", "", name)
+        env.device._update()
+        env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23 a.gcode") == 0
+    assert env.sent("M23 b.gcode") == env.sent("M24") == 1
+
+
+def test_new_upload_drops_a_print_that_waits_for_the_status(env, start_print):
+    start_print()
+    env.device._update()
+    env.print_job("b")
+    env.device.read_line("M997 IDLE")
+    env.device._cancelSendGcode(None, None)
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert ("The waiting print command was cancelled, because a new upload was started."
+            in env.messages())
+
+
+def test_unknown_state_does_not_start_the_print(env, start_print):
+    start_print()
+    env.device._update()
+    env.device.read_line("M997 HOMING")
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 0
+
+
+# -- an upload is only started with a fresh status -----------------------------
+
+@pytest.fixture
+def old_status(env):
+    """The last answer said idle, but that was a minute ago"""
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 IDLE")
+    env.now += 60
+    env.device._socket.write.reset_mock()
+    env.later = []
+    env.app.callLater.side_effect = lambda func, *args: env.later.append(lambda: func(*args))
+    return env
+
+
+def run_event_loop(env):
+    while env.later:
+        env.later.pop(0)()
+
+
+def status_timeout(env):
+    timer = env.device._status_timer
+    if timer.active:
+        timer.stop()  # single shot
+        timer.timeout.connect.call_args.args[0]()
+
+
+def test_old_status_is_refreshed_before_an_upload(old_status, send):
+    env = old_status
+    send("a")
+    assert env.sent("M997") == 1
+    assert env.uploads == []
+    assert env.device._update_timer.active
+    env.device.read_line("M997 IDLE")
+    assert env.uploads == []  # not from the parser, a dialog would block it
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    status_timeout(env)
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+
+
+@pytest.mark.parametrize("state", ["M997 PRINTING", "M997 PAUSE"])
+def test_no_upload_when_the_new_status_is_busy(old_status, send, state):
+    env = old_status
+    send("a")
+    env.device.read_line(state)
+    run_event_loop(env)
+    assert env.uploads == []
+    assert env.messages()[-1] in ("Now is printing. Send file to printer failed.",
+                                  "File cannot be transferred during printing.")
+
+
+def test_upload_starts_when_the_printer_does_not_answer(old_status, send):
+    env = old_status
+    send("a")
+    assert env.device._status_timer.interval() == 5000
+    status_timeout(env)
+    assert env.names() == ["a.gcode"]
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+
+
+def test_two_clicks_start_one_upload(old_status, send):
+    env = old_status
+    send("a")
+    send("a")
+    assert env.sent("M997") == 1
+    env.device.read_line("M997 IDLE")
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    assert env.messages().count("Error: Another file is uploading, please try later.") == 0
+
+
+@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize("close", ["disconnect", "lose"])
+def test_closed_connection_cancels_a_waiting_upload(old_status, send, close, answered):
+    env = old_status
+    send("a")
+    if answered:
+        env.device.read_line("M997 IDLE")  # but the action has not run yet
+    if close == "disconnect":
+        env.device.disconnect()
+    else:
+        lose_connection(env)
+    run_event_loop(env)
+    status_timeout(env)
+    assert env.uploads == []
+    assert env.messages() == [
+        "Upload was cancelled, the connection to the printer was closed."]
+
+
+@pytest.mark.parametrize("age", [0, 3])
+def test_fresh_status_starts_the_upload_at_once(old_status, send, age):
+    env = old_status
+    env.device.read_line("M997 IDLE")
+    env.now += age
+    send("a")
+    assert env.names() == ["a.gcode"]
+
+
+def test_upload_does_not_wait_without_a_connection(old_status, send):
+    env = old_status
+    env.connected = False
+    send("a")
+    assert env.names() == ["a.gcode"]
+
+
+def test_upload_uses_the_gcode_from_the_click(old_status):
+    env = old_status
+    env.print_job("a", gcode="G28 first\n")
+    # Cura slices again: it empties the same list and fills it slowly
+    env.scene.gcode_dict[0][:] = [";SETTING_3 {}\n", "G28 half\n"]
+    env.scene.gcode_dict[1] = [";SETTING_3 {}\n", "G28 other plate\n"]
+    env.app.getMultiBuildPlateModel.return_value.activeBuildPlate = 1
+    env.app.getPrintInformation.return_value.jobName = "b"
+    env.device._gcode = None  # as "Upload file" does
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    assert env.uploads[0]._data == b";SETTING_3 {}\nG28 first\n"
+
+
+def test_gcode_is_collected_once_and_after_the_preview_is_added(old_status):
+    env = old_status
+    env.device.writeStarted.emit.side_effect = (
+        lambda device: env.scene.gcode_dict[0].insert(0, ";preview\n"))
+    env.print_job("a")
+    env.print_job("a")  # a second click while the first one waits
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    env.device.writeStarted.emit.assert_called_once_with(env.device)
+    assert env.uploads[0]._data.startswith(b";preview\n")
+
+
+def test_gcode_is_released_when_the_waiting_upload_is_cancelled(old_status):
+    env = old_status
+    env.print_job("a")
+    env.device.disconnect()
+    assert env.device._waiting_upload is None
+    assert env.device._gcode is None
+
+
+NOT_READY = ("The print was not started, because the printer did not report that it is ready.")
+
+
+def tick(env, seconds, answer=None):
+    """Lets the timer run every 2 seconds, the printer may answer every time"""
+    for _ in range(seconds // 2):
+        env.now += 2
+        env.device._update()
+        if answer:
+            env.device.read_line(answer)
+
+
+@pytest.mark.parametrize("answer", [None, "M997 HOMING"])
+def test_print_does_not_wait_forever(env, start_print, answer):
+    start_print()
+    tick(env, 28, answer)
+    assert env.device._update_timer.interval() == 2000
+    assert env.commands() == ["M23 a.gcode", "M24"]
+    assert NOT_READY not in env.messages()
+    tick(env, 8, answer)
+    assert env.commands() == []
+    assert env.messages().count(NOT_READY) == 1
+    tick(env, 4, "M997 IDLE")
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.device._update_timer.interval() == 60000
+
+
+def test_print_starts_with_an_idle_answer_just_before_the_limit(env, start_print):
+    start_print()
+    tick(env, 30)
+    env.device.read_line("M997 IDLE")
+    env.now += 5  # the next tick is late
+    env.device._update()
+    assert env.sent("M23") == env.sent("M24") == 1
+    assert NOT_READY not in env.messages()
+
+
+def test_waiting_time_of_a_new_print_starts_again(env, start_print):
+    start_print()
+    tick(env, 28)
+    env.device.printSDFiles("", "", "b.gcode")
+    tick(env, 20)
+    assert env.commands() == ["M23 b.gcode", "M24"]
+
+
+# -- the status is checked after the dialogs ------------------------------------
+
+@pytest.fixture(params=["file dialog", "rename dialog", "rename dialog of print over"])
+def upload_after_long_dialog(request, old_status):
+    """The state is fresh at the click, but a dialog is open for a minute"""
+    env = old_status
+    env.device.read_line("M997 IDLE")
+
+    def wait(reply):
+        env.now += 60
+        return reply
+
+    if request.param == "file dialog":
+        path = env.tmp_path / "part.gcode"
+        path.write_bytes(b"G28\n")
+        env.module.QFileDialog.getOpenFileName.side_effect = (
+            lambda *args: wait((path.as_posix(), "")))
+        return env.device.selectFileToUplload
+    env.device.sdFiles = ["a.gcode"]
+    env.device.show_dialog = lambda *args: wait("part.gcode")
+    if request.param == "rename dialog":
+        return lambda: env.upload_file("a")
+    return lambda: env.print_job("a")
+
+
+@pytest.mark.parametrize("state, names", [
+    ("M997 IDLE", ["part.gcode"]), ("M997 PRINTING", [])])
+def test_status_is_checked_after_a_long_dialog(old_status, upload_after_long_dialog, state, names):
+    env = old_status
+    upload_after_long_dialog()
+    assert env.uploads == []
+    assert env.sent("M997") == 1
+    env.device.read_line(state)
+    run_event_loop(env)
+    assert env.names() == names
+    if not names:
+        assert env.messages()[-1] == "File cannot be transferred during printing."
+
+
+def test_cancelled_file_dialog_does_not_ask_for_the_status(old_status):
+    env = old_status
+    env.module.QFileDialog.getOpenFileName.return_value = ("", "")
+    env.device.selectFileToUplload()
+    assert env.sent("M997") == 0
+    assert env.device._waiting_upload is None
+
+
+def test_status_is_not_requested_again_after_a_short_dialog(old_status):
+    env = old_status
+    env.device.sdFiles = ["a.gcode"]
+    env.dialog_replies = ["b.gcode"]
+    env.print_job("a")
+    status_timeout(env)  # no answer
+    assert env.sent("M997") == 1
+    assert env.names() == ["b.gcode"]
+
+
+def test_file_dialog_does_not_open_while_an_upload_waits(old_status):
+    env = old_status
+    env.print_job("a")
+    env.module.QFileDialog.getOpenFileName.reset_mock()
+    env.device.selectFileToUplload()
+    env.module.QFileDialog.getOpenFileName.assert_not_called()
+
+
+# -- stopping, resuming and file names that look like commands -----------------
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_stop_cancels_a_waiting_print(env, start_print, confirmed):
+    start_print()
+    env.device._update()
+    if confirmed:
+        env.device.read_line("M997 IDLE")
+    env.device.cancelPrint()
+    assert "M23 a.gcode" not in env.commands()
+    env.device._update()
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M26") == 1
+    assert env.sent("M23") == env.sent("M24") == 0
+
+
+def test_lost_resume_command_is_not_reported_as_a_print(env):
+    connect_and_poll(env, "2")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    lose_connection(env)
+    assert env.messages() == []
+    assert not env.device._ischanging
+
+
+@pytest.mark.parametrize("name", ["M20.gcode", "part M20.gcode"])
+def test_file_with_a_command_in_its_name_is_started(env, name):
+    # The known state is still busy, but the print has just ended
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PRINTING")
+    env.device.printSDFiles("", "", name)
+    assert env.commands() == ["M23 " + name, "M24"]
+    env.device._update()
+    env.device.read_line("M997 IDLE")
+    env.device._update()
+    assert env.sent("M23 " + name) == env.sent("M24") == 1
+
+
+@pytest.mark.parametrize("name", ["M20.gcode", "M24.gcode", "G28.gcode", "G0.gcode"])
+def test_file_with_a_command_in_its_name_is_deleted(env, name):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    env.device._update()
+    env.device.deleteSDFiles("", "", name)
+    env.device._update()
+    assert env.sent("M30 " + name) == 1
+    assert env.device._file_list_needed  # M20 itself still waits for the end of the print
+
+
+@pytest.mark.parametrize("command", ["G28 X Y", "G0 X1", "G91\r\n G0 X1\r\n G90"])
+def test_movement_is_still_blocked_while_the_print_resumes(env, command):
+    connect_and_poll(env, "60")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    env.device.sendCommand(command)
+    assert env.commands() == ["M24"]
+
+
+# -- file names that look like other answers of the printer -------------------
+
+TEMPERATURES = "T:25 /0 B:24 /60 T0:25 /200 T1:0 /0 @:0 B@:0"
+
+
+@pytest.mark.parametrize("name", [
+    "BRACKET_T0.gcode", "BOLT01.GCO", "M27_nut.gcode", "M992.gcode", "M994_a.g", "M997 IDLE.gcode"])
+def test_file_that_looks_like_an_answer_is_not_overwritten(env, name):
+    env.device._isPrinting = True
+    for line in ["Begin file list", name, "other.gcode", "End file list"]:
+        env.device.read_line(line)
+    assert env.device.sdFiles == [name, "other.gcode"]
+    assert env.device.isBusy()
+
+
+def test_user_is_asked_for_a_file_that_looks_like_temperatures(env, send):
+    for line in ["Begin file list", "BRACKET_T0.gcode", "End file list"]:
+        env.device.read_line(line)
+    env.dialog_replies = [""]
+    send("BRACKET_T0")
+    assert env.dialogs == ["BRACKET_T0.gcode"]
+    assert env.uploads == []
+
+
+def test_answers_between_the_file_names_are_still_used(env):
+    env.device._isPrinting = True
+    env.device._number_of_extruders = 1
+    for line in ["Begin file list", "a.gcode", TEMPERATURES, "M994 1:/part.gcode;1234",
+                 "M27 50", "M997 IDLE", "b.gcode", "End file list"]:
+        env.device.read_line(line)
+    assert env.device.sdFiles == ["a.gcode", "b.gcode"]
+    env.device.printers[0].updateBedTemperature.assert_called_once_with(24)
+    assert env.device._printing_filename == "part.gcode"
+    assert env.device._printing_progress == 50
+    assert not env.device.isBusy()

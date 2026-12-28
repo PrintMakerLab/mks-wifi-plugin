@@ -26,8 +26,18 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 
 - Port 80 (HTTP): upload. The module confirms with `{"err":0}` when it has all data, which can be
   before the file is completely written to the SD card.
-- Port 8080 (TCP): commands and status. A 2-second timer sends the queued commands. The timer is
-  stopped during an upload, and every way out of an upload must start it again.
+- Port 8080 (TCP): commands and status. A timer sends status requests and the queued commands.
+  The interval from the printer settings (2 seconds by default) is for status requests and
+  repeated reconnect attempts. Once connected, waiting commands are sent within about 2 seconds
+  and the file list is requested within about 4. The first retry after a lost connection comes
+  within about 2 seconds. With `-1` the status is requested every 2 seconds while connected, and
+  after a lost connection the timer stops until the user connects again. Closing the connection
+  empties the command queue. The timer is stopped during an upload, and every way out of an
+  upload must start it again.
+- The known printer state can be old. `M23` with its `M24` is sent only after a new `M997` answer
+  says idle, and is dropped after about 30 seconds without one. An upload asks for a new state
+  first if the last answer is older than 4 seconds, also after a dialog. Collect everything that
+  the upload needs before the wait, because Cura can slice again.
 - `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
   Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
@@ -63,6 +73,12 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `tests/test_output_device.py` runs the real device class with a simulated Cura. Use its `env`
   and `send` fixtures: `send` covers both "Print over" and "Upload file".
 - `tests/test_uploader.py` uses a real local server. Wait for events, not for fixed times.
+- `tests/plugin_loader.py`: loads the plugin modules with stand-ins for Cura and Qt.
+- `tests/test_output_device_plugin.py`: reconnects an existing printer or creates a missing one.
+- `tests/test_machine_config.py`: saves and reads the update interval, and reconnects when it
+  changes.
+- `tests/test_machine_config_qml.py`: the QML calls only methods that exist, and accepts only
+  valid intervals.
 - Do not add `tests/__init__.py`: pytest would then import the plugin, which only works in Cura.
 - Passing tests do not prove that it works in Cura or on a printer. Say what was not tested, and
   list the manual checks in the pull request.

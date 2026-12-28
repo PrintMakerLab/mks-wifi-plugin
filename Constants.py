@@ -13,6 +13,7 @@ SCREENSHOT_INDEX = "mks_screenshot_index"
 SIMAGE = "mks_simage"
 GIMAGE = "mks_gimage"
 IS_PREVIEW_ENCODED = "mks_is_preview_encoded"
+UPDATE_INTERVAL = "mks_update_interval"
 
 #camera view parameters (experimental)
 IS_CAMERA_VIEW = "mks_is_camera_view"
