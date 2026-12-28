@@ -801,3 +801,18 @@ def test_lost_resume_command_does_not_block_movements(env):
     env.connected = True
     env.device.sendCommand("G28")
     assert env.commands() == ["G28"]
+
+
+@pytest.mark.parametrize("end", ["cancel", "fail"])
+def test_shorter_interval_is_used_right_after_an_upload(env, send, end):
+    connect_and_poll(env, "60")
+    send("a")
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "1"
+    env.device.reconnect_printer()
+    assert not env.device._update_timer.active
+    if end == "cancel":
+        env.device._cancelSendGcode(None, None)
+    else:
+        env.uploads[0].finish("failed")
+    assert env.device._update_timer.active
+    assert env.device._update_timer.interval() == 1000

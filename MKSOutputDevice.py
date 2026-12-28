@@ -291,6 +291,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._apply_update_interval()
         # The upload keeps the timer stopped and starts it again when it ends
         if self._is_upload_running():
+            self._shorten_update_interval()
             return
         self._close_connection()
         self.connect()
