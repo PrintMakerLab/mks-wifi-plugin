@@ -1,0 +1,114 @@
+# Copyright (c) 2026
+# MKS Plugin is released under the terms of the AGPLv3 or higher.
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from plugin_loader import load_plugin_module
+
+KEY = "mks_update_interval"
+CURRENT_IP = "mks_current_ip"
+
+
+class FakeStack:
+    def __init__(self) -> None:
+        self.metadata = {}
+
+    def getMetaData(self) -> dict:
+        return self.metadata
+
+    def getMetaDataEntry(self, key: str):
+        return self.metadata.get(key)
+
+    def setMetaDataEntry(self, key: str, value) -> None:
+        self.metadata[key] = value
+
+    def removeMetaDataEntry(self, key: str) -> None:
+        self.metadata.pop(key, None)
+
+
+@pytest.fixture
+def config() -> SimpleNamespace:
+    module = load_plugin_module("MachineConfig")
+    stack = FakeStack()
+    application = MagicMock()
+    application.getGlobalContainerStack.return_value = stack
+    module.Application.getInstance.return_value = application
+    module.CuraApplication.getInstance.return_value = application
+
+    machine = module.MachineConfig()
+    plugin = MagicMock()
+    machine._network_plugin = plugin
+    return SimpleNamespace(machine=machine, metadata=stack.metadata, plugin=plugin)
+
+
+@pytest.mark.parametrize("stored", [None, "abc"])
+def test_default_is_shown_when_nothing_is_saved(config, stored):
+    if stored is not None:
+        config.metadata[KEY] = stored
+
+    assert config.machine.getUpdateInterval() == "2"
+
+
+def test_new_interval_is_saved_and_reconnects(config):
+    config.metadata[CURRENT_IP] = "192.168.0.10"
+    saved_at_reconnect = []
+    config.plugin.mks_reconnect_current_printer.side_effect = (
+        lambda: saved_at_reconnect.append(config.metadata.get(KEY)))
+
+    config.machine.setUpdateInterval("10")
+
+    assert config.metadata[KEY] == "10"
+    # The new device reads the metadata, so it has to be saved first
+    assert saved_at_reconnect == ["10"]
+
+
+def test_same_interval_does_not_reconnect(config):
+    config.metadata[CURRENT_IP] = "192.168.0.10"
+
+    config.machine.setUpdateInterval("2")
+    config.plugin.mks_reconnect_current_printer.assert_not_called()
+
+    config.machine.setUpdateInterval("10")
+    config.machine.setUpdateInterval("10")
+    config.plugin.mks_reconnect_current_printer.assert_called_once_with()
+
+
+def test_default_is_not_stored(config):
+    config.machine.setUpdateInterval("10")
+    config.machine.setUpdateInterval("2")
+
+    assert KEY not in config.metadata
+
+
+@pytest.mark.parametrize("value", ["0", "61", "abc", ""])
+def test_invalid_interval_is_ignored(config, value):
+    config.metadata[CURRENT_IP] = "192.168.0.10"
+    config.metadata[KEY] = "10"
+
+    config.machine.setUpdateInterval(value)
+
+    assert config.metadata[KEY] == "10"
+    config.plugin.mks_reconnect_current_printer.assert_not_called()
+
+
+@pytest.mark.parametrize("has_plugin", [True, False])
+def test_interval_is_saved_without_a_connected_printer(config, has_plugin):
+    if not has_plugin:
+        config.metadata[CURRENT_IP] = "192.168.0.10"
+        config.machine._network_plugin = None
+
+    config.machine.setUpdateInterval("10")
+
+    assert config.metadata[KEY] == "10"
+    config.plugin.mks_reconnect_current_printer.assert_not_called()
+
+
+def test_disabling_the_plugin_removes_the_interval(config):
+    config.metadata[KEY] = "10"
+
+    config.machine.pluginDisable()
+
+    assert KEY not in config.metadata

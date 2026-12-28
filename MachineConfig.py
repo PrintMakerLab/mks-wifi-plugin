@@ -16,6 +16,7 @@ import os.path
 import json
 
 from . import Constants
+from . import utils
 
 catalog = i18nCatalog("mksplugin")
 
@@ -230,6 +231,8 @@ class MachineConfig(MachineAction):
             global_container_stack.removeMetaDataEntry(Constants.MKS_SUPPORT)
             global_container_stack.setMetaDataEntry(Constants.MAX_FILENAME_LEN, None)
             global_container_stack.removeMetaDataEntry(Constants.MAX_FILENAME_LEN)
+            global_container_stack.setMetaDataEntry(Constants.UPDATE_INTERVAL, None)
+            global_container_stack.removeMetaDataEntry(Constants.UPDATE_INTERVAL)
             global_container_stack.setMetaDataEntry(Constants.SCREENSHOT_INDEX, None)
             global_container_stack.removeMetaDataEntry(Constants.SCREENSHOT_INDEX)
             global_container_stack.setMetaDataEntry(Constants.SIMAGE, None)
@@ -270,6 +273,36 @@ class MachineConfig(MachineAction):
             else:
                 global_container_stack.setMetaDataEntry(Constants.MAX_FILENAME_LEN, None)
                 global_container_stack.removeMetaDataEntry(Constants.MAX_FILENAME_LEN)
+
+    @pyqtSlot(result=str)
+    def getUpdateInterval(self) -> str:
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if global_container_stack:
+            stored = global_container_stack.getMetaDataEntry(Constants.UPDATE_INTERVAL)
+            return str(utils.parse_update_interval(stored))
+        return str(utils.DEFAULT_UPDATE_INTERVAL)
+
+    @pyqtSlot(str)
+    def setUpdateInterval(self, update_interval: str) -> None:
+        global_container_stack = Application.getInstance().getGlobalContainerStack()
+        if not global_container_stack:
+            return
+        # The parser falls back to the default, so a changed value means it was invalid
+        if str(utils.parse_update_interval(update_interval)) != update_interval:
+            return
+        # Reconnecting interrupts the monitor, so only do it for a real change
+        if update_interval == self.getUpdateInterval():
+            return
+
+        if update_interval != str(utils.DEFAULT_UPDATE_INTERVAL):
+            global_container_stack.setMetaDataEntry(Constants.UPDATE_INTERVAL, update_interval)
+        else:
+            global_container_stack.setMetaDataEntry(Constants.UPDATE_INTERVAL, None)
+            global_container_stack.removeMetaDataEntry(Constants.UPDATE_INTERVAL)
+
+        meta_data = global_container_stack.getMetaData()
+        if self._network_plugin and Constants.CURRENT_IP in meta_data:
+            self._network_plugin.mks_reconnect_current_printer()
 
     @pyqtSlot(result=bool)
     def isAutoFileRenamingEnabled(self):
