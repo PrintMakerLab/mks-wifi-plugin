@@ -955,11 +955,16 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def _update(self):
         if self.isSocketInConnectedState():
             self.write_socket_data()
-        else:
+        elif self._reconnect_enabled:
             Logger.log("d", "MKS wifi reconnecting")
             # Not disconnect(): it would hide the message about the last upload
             self._close_connection()
             self.connect()
+        elif self._socket is None or self._socket.state() == QTcpSocket.SocketState.UnconnectedState:
+            Logger.log("d", "MKS wifi connection lost, automatic reconnection is off")
+            self._close_connection()
+            # A second close would disconnect readyRead again, which raises TypeError
+            self._socket = None
 
     def write_socket_data(self):
         if self._socket is None:

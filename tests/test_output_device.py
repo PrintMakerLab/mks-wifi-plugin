@@ -504,3 +504,58 @@ def test_update_interval_is_used_on_connect(env, stored, milliseconds, reconnect
     assert env.device._update_timer.interval == milliseconds
     assert env.device._update_timer.active
     assert env.device._reconnect_enabled is reconnect
+
+
+@pytest.fixture
+def no_reconnect(env):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "-1"
+    env.device.connect()
+    env.connected = False
+    return env
+
+
+def set_socket_state(env, name):
+    state = getattr(env.module.QTcpSocket.SocketState, name)
+    env.device._socket.state.return_value = state
+
+
+def test_lost_connection_stays_closed(no_reconnect):
+    env = no_reconnect
+    set_socket_state(env, "UnconnectedState")
+    socket = env.device._socket
+    env.device._update()
+    socket.close.assert_called_once_with()
+    assert env.device._socket is None
+    assert not env.device._update_timer.active
+    assert env.device._connection_state == env.module.ConnectionState.Closed
+    env.device.disconnect()  # the user removes the printer later
+    socket.readyRead.disconnect.assert_called_once()
+
+
+@pytest.mark.parametrize("state", ["HostLookupState", "ConnectingState"])
+def test_slow_first_connection_is_not_closed(no_reconnect, state):
+    env = no_reconnect
+    set_socket_state(env, state)
+    socket = env.device._socket
+    env.device._update()
+    socket.close.assert_not_called()
+    assert env.device._socket is socket
+    assert env.device._update_timer.active
+
+
+def test_commands_are_still_sent_without_reconnection(no_reconnect):
+    env = no_reconnect
+    env.connected = True
+    env.device.sendCommand("M24")
+    env.device._update()
+    assert env.sent("M24") == 1
+
+
+def test_connection_lost_during_upload_is_closed_afterwards(no_reconnect):
+    env = no_reconnect
+    env.print_job("a")
+    set_socket_state(env, "UnconnectedState")
+    env.uploads[0].finish()
+    env.device._update()
+    assert env.device._socket is None
+    assert not env.device._update_timer.active
