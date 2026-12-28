@@ -559,3 +559,28 @@ def test_connection_lost_during_upload_is_closed_afterwards(no_reconnect):
     env.device._update()
     assert env.device._socket is None
     assert not env.device._update_timer.active
+
+
+# -- reconnect after the settings were changed --------------------------------
+
+def test_reconnect_uses_the_new_interval(env):
+    old_socket = env.device._socket
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
+    env.device.reconnect_printer()
+    old_socket.close.assert_called()
+    assert env.device._socket is not old_socket
+    assert env.device._update_timer.interval == 10000
+    assert env.device._update_timer.active
+
+
+def test_reconnect_does_not_stop_an_upload(env, send):
+    send("a")
+    socket = env.device._socket
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
+    env.device.reconnect_printer()
+    assert not env.uploads[0].cancelled
+    assert env.device._socket is socket
+    assert not env.device._update_timer.active
+    env.uploads[0].finish()
+    assert env.device._update_timer.interval == 10000
+    assert env.device._update_timer.active

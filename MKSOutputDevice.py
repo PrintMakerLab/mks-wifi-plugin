@@ -257,6 +257,15 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             interval = utils.DEFAULT_UPDATE_INTERVAL
         self._update_timer.setInterval(interval * 1000)
 
+    def reconnect_printer(self) -> None:
+        """Applies changed settings without cancelling a running upload."""
+        self._apply_update_interval()
+        # The upload keeps the timer stopped and starts it again when it ends
+        if self._is_upload_running():
+            return
+        self._close_connection()
+        self.connect()
+
     def disconnect(self):
         upload_running = self._is_upload_running()
         self._abort_upload()
