@@ -118,6 +118,10 @@ class Env:
         device.sdFiles = []
         device._uploader = None
         device._upload_generation = 0
+        device._upload_failed_at = None
+        device._file_list_needed = False
+        device._printers = [MagicMock()]
+        device.printers = device._printers
         device._last_file_name = None
         device._progress_message = device._error_message = device._exception_message = None
         device.writeStarted = MagicMock()
@@ -147,8 +151,15 @@ class Env:
         callbacks = [callback]
         self.module.QCoreApplication.processEvents.side_effect = lambda: callbacks and callbacks.pop()()
 
+    def sent(self, command):
+        """How often the command was written to the socket"""
+        return sum(call.args[0].count(command.encode()) for call in self.device._socket.write.call_args_list)
+
     def names(self):
         return [upload._filename for upload in self.uploads]
+
+    def messages(self):
+        return [call.args[0] for call in self.module.Message.call_args_list]
 
     def commands(self):
         return [command.strip() for command in self.device._command_queue.queue]
@@ -207,6 +218,47 @@ def test_failed_upload_is_not_added_to_the_file_list(env):
     env.print_job("part")
     env.uploads[0].finish("failed")
     assert env.device.sdFiles == []
+
+
+def test_upper_and_lower_case_are_the_same_file(env, send):
+    env.metadata[env.module.Constants.AUTO_FILE_RENAMING] = "true"
+    env.device.sdFiles = ["part.gcode", "PART1.GCODE"]
+    send("Part")
+    assert env.names() == ["Part2.gcode"]
+
+
+def test_user_is_asked_when_only_the_case_differs(env, send):
+    env.device.sdFiles = ["part.gcode"]
+    env.dialog_replies = [""]
+    send("Part")
+    assert env.dialogs == ["Part.gcode"]
+    assert env.uploads == []
+
+
+@pytest.mark.parametrize("busy_state", ["M997 PRINTING", "M997 PAUSE"])
+def test_file_list_is_loaded_when_the_printer_becomes_idle(env, busy_state):
+    env.device.refreshSDFiles()  # queued on connect, before the state is known
+    env.device.read_line(busy_state)
+    env.device.write_socket_data()
+    assert env.sent("M20") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M20") == 1
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M20") == 1
+
+
+def test_file_list_requested_while_busy_is_loaded_later(env):
+    env.device.read_line("M997 PRINTING")
+    env.device.refreshSDFiles()
+    env.device.read_line("M997 IDLE")
+    assert env.commands() == ["M20"]
+
+
+def test_sendfile_cleans_the_name_itself(env):
+    env.device.sendfile("a b.gcode", "G28")
+    assert env.names() == ["a_b.gcode"]
 
 
 def test_cyrillic_is_transliterated(env, send):
@@ -279,6 +331,43 @@ def test_late_answer_of_a_cancelled_upload_does_not_affect_the_next_one(env, sen
     assert env.device._progress_message is not None
 
 
+def test_late_error_of_a_cancelled_upload_does_not_stop_the_next_one(env, send):
+    send("a")
+    env.device._cancelSendGcode(None, None)
+    send("b")
+    env.device.read_line("Upload failed")
+    assert not env.uploads[1].cancelled
+    assert env.device._progress_message is not None
+
+
+def test_late_error_of_a_failed_upload_does_not_stop_the_next_one(env, send):
+    send("a")
+    env.uploads[0].finish("failed")
+    send("b")
+    env.device.read_line("Upload failed")
+    assert not env.uploads[1].cancelled
+
+
+def test_error_is_not_ignored_long_after_a_cancelled_upload(env, send):
+    send("a")
+    env.device._cancelSendGcode(None, None)
+    send("b")
+    env.device._upload_failed_at -= 60
+    env.device.read_line("Upload failed")
+    assert env.uploads[1].cancelled
+
+
+def test_user_is_told_when_a_disconnect_stops_the_upload(env, send):
+    send("a")
+    env.device.disconnect()
+    assert "Upload was cancelled, the connection to the printer was closed." in env.messages()
+
+
+def test_disconnect_without_upload_shows_no_message(env):
+    env.device.disconnect()
+    assert env.messages() == []
+
+
 @pytest.mark.parametrize("error", [RuntimeError("can't start new thread"), OSError("no network")])
 def test_upload_that_cannot_start_does_not_block_the_next_one(env, send, error):
     env.uploader_class.start_error = error
@@ -303,6 +392,22 @@ def test_second_upload_is_refused_and_changes_nothing(env, send, window_visible)
     assert env.device._progress_message is progress_message
     env.uploads[0].finish()
     assert env.commands() == ["M20", "M23 a.gcode", "M24"]
+
+
+def test_unconfirmed_upload_is_not_started(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.uploads[0].finish("ok_no_response")
+    assert env.commands() == ["M20"]
+
+
+def test_waiting_print_command_is_dropped_by_the_next_upload(env, send):
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.uploads[0].finish()
+    send("b")
+    env.device._cancelSendGcode(None, None)
+    assert env.commands() == ["M20"]
 
 
 # -- 5. cancelling while the file is still being prepared ---------------------

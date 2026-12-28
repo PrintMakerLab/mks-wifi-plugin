@@ -92,17 +92,14 @@ class MKSUploader:
         conn = self._conn
         if conn is not None:
             # shutdown() wakes up a send()/recv() blocked in the worker thread
-            # immediately; close() alone does not (it waited for the 10 s timeout).
+            # immediately. The worker closes the connection itself: closing it here
+            # as well could leave the worker waiting until the 10 s timeout.
             sock = getattr(conn, "sock", None)
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
-            try:
-                conn.close()
-            except Exception:
-                pass
 
     def join(self, timeout=None):
         if self._thread:
@@ -145,6 +142,7 @@ class MKSUploader:
             while sent < total:
                 if self._cancel.is_set():
                     self._finish(UploadResult.CANCELLED, None, "cancelled by user")
+                    self._close()
                     return
                 chunk = view[sent:sent + CHUNK_SIZE]
                 self._conn.send(chunk)

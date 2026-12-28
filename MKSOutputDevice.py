@@ -41,6 +41,9 @@ catalog = i18nCatalog("mksplugin")
 if catalog.hasTranslationLoaded():
     Logger.log("i", "MKS WiFi Plugin translation loaded!")
 
+# Seconds after a cancelled or failed upload in which the printer may still report its error
+LATE_UPLOAD_ERROR_PERIOD = 10
+
 @signalemitter
 class MKSOutputDevice(NetworkedPrinterOutputDevice):
     version = 3
@@ -139,6 +142,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
         self._uploader = None
         self._upload_generation = 0  # ignores late callbacks of cancelled uploads
+        self._upload_failed_at = None  # time of the last cancelled or failed upload
+        self._file_list_needed = False  # M20 was skipped because the printer was busy
 
         self._last_file_name = None
         self._last_file_path = None
@@ -196,6 +201,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             "file_send_failed2": catalog.i18nc("@info:status", "Now is printing. Send file to printer failed."),
             "file_send_success": catalog.i18nc("@info:status", "Print job was successfully sent to the printer."),
             "file_send_unconfirmed": catalog.i18nc("@info:status", "The printer did not confirm the upload. Please check the file list on the printer."),
+            "upload_disconnected": catalog.i18nc("@info:status", "Upload was cancelled, the connection to the printer was closed."),
             "gcode_prepare": catalog.i18nc("@warning:status", "Please prepare G-code before exporting."),
             "connected": catalog.i18nc("@info:status", "TFT Connect succeed"),
             "error_1": catalog.i18nc("@info:status", "Error: Command can not send"),
@@ -235,6 +241,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._update_timer.start()
 
     def disconnect(self):
+        upload_running = self._is_upload_running()
         self._abort_upload()
         Logger.log("d", "MKS socket disconnecting from %s:%s" % (str(self._address), str(self._port)))
         if self._socket is not None:
@@ -246,6 +253,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._progress_message = None
         if self._error_message:
             self._error_message.hide()
+        if upload_running:
+            self.show_error_message(self._translations.get("upload_disconnected"))
         self._update_timer.stop()
         self.setConnectionState(ConnectionState.Closed)
 
@@ -498,7 +507,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             filename = utils.transliterate(filename)
         filename = MKSUploader.sanitize_filename(filename)
 
-        file_already_exists = filename in self.sdFiles
+        file_already_exists = utils.file_exists(self.sdFiles, filename)
         max_filename_len = self.get_max_filename_len()
         filename_too_long = len(filename) > max_filename_len
 
@@ -565,6 +574,19 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
     def _is_upload_running(self) -> bool:
         return self._progress_message is not None or self._uploader is not None
 
+    def _prepare_upload(self):
+        self._update_timer.stop()
+        self._isSending = True
+        self._preheat_timer.stop()
+        # A print command of the previous upload may still wait for the timer. Drop it,
+        # otherwise the previous file would be started when this upload ends.
+        for _ in range(self._command_queue.qsize()):
+            command = self._command_queue.get()
+            if command.startswith(("M23", "M24")):
+                Logger.log("w", "New upload, dropped waiting command: %s" % command.strip())
+            else:
+                self._command_queue.put(command)
+
     def _abort_upload(self):
         """Stops the running upload, if any. Does not touch the update timer."""
         self._isSending = False
@@ -574,6 +596,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             # cancelled worker's late callbacks are ignored via the generation.
             self._uploader = None
             self._upload_generation += 1
+            self._upload_failed_at = time.time()
 
     def sendfile(self, file_name, file_str):
         if self._uploader is not None:
@@ -629,9 +652,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             active_machine = Application.getInstance().getGlobalContainerStack()
             active_machine.setMetaDataEntry(Constants.SAVE_PATH, "")
             # preferences.addPreference("mkswifi/uploadingfile", "True")
-            self._update_timer.stop()
-            self._isSending = True
-            self._preheat_timer.stop()
+            self._prepare_upload()
             single_string_file_data = b""
             try:
                 with open(self._uploadpath, "rb") as f:
@@ -673,6 +694,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if self._ischanging and in_cmd:
             return
         if self.isBusy() and "M20" in cmd:
+            self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
             if isinstance(cmd, str):
@@ -788,9 +810,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if self._is_upload_running():
             self.show_error_message(self._translations.get("error_2"))
             return
-        self._update_timer.stop()
-        self._isSending = True
-        self._preheat_timer.stop()
+        self._prepare_upload()
         try:
             active_machine.setMetaDataEntry(Constants.SAVE_PATH, "")
             self.show_progress_message()
@@ -851,7 +871,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             key = "file_send_success" if result == UploadResult.OK else "file_send_unconfirmed"
             self.show_error_message(self._translations.get(key))
             # The next upload may be checked before the printer sends a new file list
-            if self._last_file_name not in self.sdFiles:
+            if not utils.file_exists(self.sdFiles, self._last_file_name):
                 self.sdFiles.append(self._last_file_name)
                 self.sdFilesChanged.emit()
             meta_data = Application.getInstance().getGlobalContainerStack().getMetaData()
@@ -864,6 +884,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             elif self.is_print_auto_start_enabled():
                 Logger.log("w", "MKS upload not confirmed, auto start skipped")
         else:
+            self._upload_failed_at = time.time()
             Logger.log("e", "MKS upload failed (%s, HTTP %s): %s" % (result, http_status, detail))
             self.show_error_message(self._translations.get("file_send_failed"))
 
@@ -918,6 +939,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                     _queue_data.encode(sys.getfilesystemencoding()))
                 continue
             if self.isBusy() and "M20" in _queue_data:
+                self._file_list_needed = True
                 continue
             _send_data += _queue_data
         if self.isSocketInConnectedState():
@@ -1004,6 +1026,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._isPause = False
             job_state = 'idle'
             printer.acceptsCommands = True
+            if self._file_list_needed:
+                self._file_list_needed = False
+                self._sendCommand("M20")
         elif "PRINTING" in info:
             self._isPrinting = True
             self._isPause = False
@@ -1067,6 +1092,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         return False
 
     def printer_upload_routine(self):
+        if self._upload_failed_at is not None and time.time() - self._upload_failed_at < LATE_UPLOAD_ERROR_PERIOD:
+            # The printer does not say which file it means. A real problem with the
+            # current upload is still noticed by the uploader.
+            Logger.log("w", "Ignored a printer error that belongs to the previous upload")
+            return
         self._abort_upload()
         if self._progress_message is not None:
             self._progress_message.hide()
