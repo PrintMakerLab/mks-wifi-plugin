@@ -1,0 +1,48 @@
+name: "Build package"
+description: "Build the .curapackage file of the plugin in the working directory"
+
+inputs:
+  source-folder:
+    description: "Folder with the checked out plugin. Its files are changed."
+    required: true
+  version:
+    description: "Version of the package. By default the version in plugin.json."
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    # The package takes its version from plugin.json. On a pre-release tag, that is still the
+    # version of the last release.
+    - name: "Set plugin version"
+      if: ${{ inputs.version }}
+      shell: bash
+      working-directory: ${{ inputs.source-folder }}
+      env:
+        VERSION: ${{ inputs.version }}
+      run: python3 .github/scripts/plugin_version.py set
+
+    # The package contains every file, except for names that start with ".git".
+    - name: "Remove development files"
+      shell: bash
+      working-directory: ${{ inputs.source-folder }}
+      run: rm -rf tests pytest.ini AGENTS.md CLAUDE.md .sonarcloud.properties
+
+    - name: "Build"
+      uses: PrintMakerLab/cura-make-plugin-package@main
+      with:
+        source_folder: ${{ inputs.source-folder }}
+        package_info_path: "${{ inputs.source-folder }}/.github/workflows/package.json"
+
+    - name: "Check the package"
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source-folder }}
+      run: |
+        package=$(ls ./*.curapackage)
+        version=$(unzip -p "${package}" package.json | jq -r .package_version)
+        test "${version}" = "$(jq -r .version "${SOURCE}/plugin.json")"
+        diff <(cd "${SOURCE}" && find . -type f -not -path "./.git*" | sed "s|^\./||" | sort) \
+          <(unzip -Z1 "${package}" | sed -n "s|^files/plugins/MKSWifiPlugin/||p" | grep -v "/$" |
+            grep . | sort)
+        echo "${package}: version ${version}"

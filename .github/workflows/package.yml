@@ -1,0 +1,39 @@
+name: "Package"
+
+on:
+  # Not pull_request_target: this workflow runs code from the pull request, so it
+  # must not have access to secrets.
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: "Build package"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: "[■□□] Get the plugin"
+        uses: actions/checkout@v7
+        with:
+          path: "build"
+          persist-credentials: false
+
+      - name: "[■■□] Build the package"
+        uses: ./build/.github/actions/build-package
+        with:
+          source-folder: "build"
+
+      # To test the pull request in Cura: download it from the page of the workflow run.
+      - name: "[■■■] Save the package"
+        uses: actions/upload-artifact@v7
+        with:
+          path: "*.curapackage"
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
