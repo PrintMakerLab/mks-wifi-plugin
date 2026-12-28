@@ -41,6 +41,6 @@ jobs:
           body: 'Translation was automatically updated'
           commit-message: 'translation: update translations'
           signoff: true
-          committer: 'Print Maker Lab [bot] <831143+printmakerlab-bot[bot]@users.noreply.github.com>'
-          author: 'Print Maker Lab [bot] <831143+printmakerlab-bot[bot]@users.noreply.github.com>'
+          committer: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
+          author: 'Print Maker Lab [bot] <160324270+printmakerlab-bot[bot]@users.noreply.github.com>'
           labels: 'pull request: translation'
