@@ -1,12 +1,17 @@
 # Copyright (c) 2022
 # MKS Plugin is released under the terms of the AGPLv3 or higher.
 
+import re
+
 from UM.Logger import Logger
 
 DEFAULT_UPDATE_INTERVAL = 2
 MAX_UPDATE_INTERVAL = 60
 # -1 turns off the reconnect after the connection is lost
 NO_RECONNECT = -1
+# Commands followed by a file name, a printer name or a message
+CASE_SENSITIVE_COMMANDS = frozenset(
+    ("M16", "M23", "M28", "M30", "M32", "M33", "M117", "M118", "M550", "M928"))
 
 def parse_update_interval(value: object) -> int:
     # The value comes from the printer metadata as text, so it is checked here, not in the UI.
@@ -20,6 +25,15 @@ def parse_update_interval(value: object) -> int:
         Logger.log("w", "Invalid update interval %s, using the default %d." %
                    (value, DEFAULT_UPDATE_INTERVAL))
     return DEFAULT_UPDATE_INTERVAL
+
+def format_manual_command(command: str) -> str:
+    command = command.strip()
+    # All digits are matched, so that M300 is not taken for M30
+    match = re.match(r"[A-Za-z]\d+", command)
+    if match and match.group().upper() in CASE_SENSITIVE_COMMANDS:
+        return match.group().upper() + command[match.end():]
+    # Not every command keeps its case: many printers do not understand lower case parameters
+    return command.upper()
 
 def generate_new_filename(existing_files, current_filename, max_len):
     Logger.log("d", "Starting generating new file name. Current name: %s, max len: %d, existing files on SD card: %s." % (current_filename, max_len, ", ".join(existing_files)))
