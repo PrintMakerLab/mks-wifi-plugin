@@ -9,6 +9,11 @@ inputs:
     description: "Version of the package. By default the version in plugin.json."
     default: ""
 
+outputs:
+  count:
+    description: "Number of packages. There is one for each major SDK version."
+    value: ${{ steps.check.outputs.count }}
+
 runs:
   using: "composite"
   steps:
@@ -34,15 +39,32 @@ runs:
         source_folder: ${{ inputs.source-folder }}
         package_info_path: "${{ inputs.source-folder }}/.github/workflows/package.json"
 
-    - name: "Check the package"
+    - name: "Check the packages"
+      id: check
       shell: bash
       env:
         SOURCE: ${{ inputs.source-folder }}
       run: |
-        package=$(ls ./*.curapackage)
-        version=$(unzip -p "${package}" package.json | jq -r .package_version)
-        test "${version}" = "$(jq -r .version "${SOURCE}/plugin.json")"
-        diff <(cd "${SOURCE}" && find . -type f -not -path "./.git*" | sed "s|^\./||" | sort) \
-          <(unzip -Z1 "${package}" | sed -n "s|^files/plugins/MKSWifiPlugin/||p" | grep -v "/$" |
-            grep . | sort)
-        echo "${package}: version ${version}"
+        shopt -s nullglob
+        packages=(./*.curapackage)
+        if [ "${#packages[@]}" = 0 ]; then
+          echo "::error::No package was built."
+          exit 1
+        fi
+        expected=$(jq -r .version "${SOURCE}/plugin.json")
+        files=$(cd "${SOURCE}" && find . -type f -not -path "*/.git*" | sed "s|^\./||" | sort)
+        for package in "${packages[@]}"; do
+          version=$(unzip -p "${package}" package.json | jq -r .package_version)
+          if [ "${version}" != "${expected}" ]; then
+            echo "::error::${package} has version ${version} instead of ${expected}."
+            exit 1
+          fi
+          packed=$(unzip -Z1 "${package}" | sed -n "s|^files/plugins/MKSWifiPlugin/||p" |
+            grep -v "/$" | grep . | sort)
+          if ! diff <(echo "${files}") <(echo "${packed}"); then
+            echo "::error::${package} has other files than the plugin (< missing, > unexpected)."
+            exit 1
+          fi
+          echo "${package}: version ${version}"
+        done
+        echo "count=${#packages[@]}" >> "${GITHUB_OUTPUT}"

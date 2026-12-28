@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: "[■■□] Build the package"
+        id: build
         uses: ./build/.github/actions/build-package
         with:
           source-folder: "build"
@@ -33,7 +34,9 @@ jobs:
       - name: "[■■■] Save the package"
         uses: actions/upload-artifact@v7
         with:
+          name: "packages"
           path: "*.curapackage"
-          archive: false
+          # Only a single file can be saved without a zip file around it.
+          archive: ${{ steps.build.outputs.count != '1' }}
           if-no-files-found: error
           retention-days: 14

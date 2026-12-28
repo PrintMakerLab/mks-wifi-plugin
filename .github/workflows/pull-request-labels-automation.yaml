@@ -12,9 +12,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-  pull-requests: write
+# Uses the token of the bot.
+permissions: {}
 
 jobs:
   label:
@@ -29,6 +28,7 @@ jobs:
         with:
           client-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-pull-requests: write
 
       # The types are checked in pull-request-validation-title.yml.
       - name: "Apply label"
@@ -55,6 +55,15 @@ jobs:
               exit 0
               ;;
           esac
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/labels" \
+          labels="repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/labels"
+          # The event can be older than a label that was set right after opening. Only one label
+          # is allowed, but "community" can be added to it.
+          current=$(gh api "${labels}" --jq '.[].name |
+            select(startswith("pull request: ") and . != "pull request: community")')
+          if [ -n "${current}" ]; then
+            echo "The pull request already has the label \"${current}\"."
+            exit 0
+          fi
+          gh api "${labels}" \
             -f "labels[]=pull request: ${label}" > /dev/null
           echo "Added the label \"pull request: ${label}\"."

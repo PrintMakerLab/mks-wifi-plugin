@@ -66,7 +66,9 @@ jobs:
           gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" \
             --notes-file "${RUNNER_TEMP}/release-body.md"
 
+      # Also if one of the steps for the release body failed.
       - name: "[■■■■■■] Update the release pull request"
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ steps.generate_token.outputs.token }}

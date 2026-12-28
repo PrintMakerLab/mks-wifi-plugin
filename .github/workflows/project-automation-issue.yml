@@ -15,7 +15,7 @@ env:
   TRACKER_PROJECT_URL: https://github.com/orgs/PrintMakerLab/projects/4
   LABEL_BUG: 'issue: bug'
   LABEL_SECURITY: 'issue: security'
-  LABEL_BACKLOG: 'status: backlog'
+  LABEL_BACKLOG: 'status: in backlog'
 
 jobs:
   add-to-kanban-project:

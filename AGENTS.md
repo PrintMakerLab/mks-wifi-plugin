@@ -107,7 +107,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   The comment of the bot on each merged pull request then links to the release.
 - The pull request titles decide the version: `feat` raises the minor version, `!` after the type
   (`feat!: ...`) the major version, everything else the patch version. Labels do not change the
-  version, but every pull request still needs one. The bot adds it.
+  version, but every pull request still needs one. The bot adds it
+  when the pull request is opened. If the type changes later, correct the label by hand.
 - For another version, add `Release-As: 1.6.0` in the merge dialog, in the last paragraph of the
   commit message, next to the last `Signed-off-by`. In other places it is ignored without a warning.
 - To make a pre-release, run the workflow "Release" by hand and choose the branch. It creates
