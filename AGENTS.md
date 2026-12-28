@@ -107,7 +107,7 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   The comment of the bot on each merged pull request then links to the release.
 - The pull request titles decide the version: `feat` raises the minor version, `!` after the type
   (`feat!: ...`) the major version, everything else the patch version. Labels do not change the
-  version, but every pull request still needs one. For `!`, set `pull request: breaking` by hand.
+  version, but every pull request still needs one. The bot adds it.
 - For another version, add `Release-As: 1.6.0` in the merge dialog, in the last paragraph of the
   commit message, next to the last `Signed-off-by`. In other places it is ignored without a warning.
 - To make a pre-release, run the workflow "Release" by hand and choose the branch. It creates
@@ -115,6 +115,9 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   because the version comes from there. GitHub can refuse a branch that changes workflows. If only
   the package failed, use "Re-run failed jobs": a complete new run creates another version.
 - `develop` has no `-dev` version: `plugin.json` keeps the last released version.
+- `.github/actions/build-package` builds the package for releases and pull requests. To test a pull
+  request in Cura, download the package from its workflow run "Package". New files that users do not
+  need must be added to the step "Remove development files".
 - For a fix of an old version, set `version` by hand on a branch from its tag, and publish a release
   with the same tag. The workflow only changes `develop`.
 

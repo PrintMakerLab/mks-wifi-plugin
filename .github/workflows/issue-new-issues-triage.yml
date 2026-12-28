@@ -1,7 +1,7 @@
 name: "Issue / New issue triage"
 on:
   issues:
-    types: [labeled, opened]
+    types: [opened]
 
 permissions:
   issues: write
@@ -10,14 +10,10 @@ jobs:
   add-comment-to-enhancement:
     name: "On enhancement"
     runs-on: ubuntu-latest
-    if: ${{ contains(github.event.label.name, format('issue{0} enhancement', ':')) && contains(github.event.label.name, format('status{0} pending', ':')) }}
+    if: "${{ contains(github.event.issue.labels.*.name, 'issue: enhancement') }}"
     steps:
-      - name: Log github event
-        env:
-          $GITHUB_CONTEXT_LABELS: ${{ toJson(github.event.label) }}
-        run: echo "$GITHUB_CONTEXT_LABELS"
       - name: Add comment
-        uses: actions/github-script@v7.0.1
+        uses: actions/github-script@v9
         with:
           script: |
             github.rest.issues.createComment({
@@ -29,14 +25,10 @@ jobs:
   add-comment-to-bug:
     name: "On bug report"
     runs-on: ubuntu-latest
-    if: ${{ contains(github.event.label.name, format('issue{0} bug', ':')) && contains(github.event.label.name, format('status{0} pending', ':')) }}
+    if: "${{ contains(github.event.issue.labels.*.name, 'issue: bug') }}"
     steps:
-      - name: Log github event
-        env:
-          $GITHUB_CONTEXT_LABELS: ${{ toJson(github.event.label) }}
-        run: echo "$GITHUB_CONTEXT_LABELS"
       - name: Add comment
-        uses: actions/github-script@v7.0.1
+        uses: actions/github-script@v9
         with:
           script: |
             github.rest.issues.createComment({
@@ -48,14 +40,10 @@ jobs:
   add-comment-to-question:
     name: "On question"
     runs-on: ubuntu-latest
-    if: ${{ contains(github.event.label.name, format('issue{0} question', ':')) && contains(github.event.label.name, format('status{0} pending', ':')) }}
+    if: "${{ contains(github.event.issue.labels.*.name, 'issue: question') }}"
     steps:
-      - name: Log github event
-        env:
-          $GITHUB_CONTEXT_LABELS: ${{ toJson(github.event.label) }}
-        run: echo "$GITHUB_CONTEXT_LABELS"
       - name: Add comment
-        uses: actions/github-script@v7.0.1
+        uses: actions/github-script@v9
         with:
           script: |
             github.rest.issues.createComment({

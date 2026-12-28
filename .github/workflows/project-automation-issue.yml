@@ -7,6 +7,9 @@ on:
       ADD_TO_PROJECT_PAT:
         required: true
 
+# Uses its own token.
+permissions: {}
+
 env:
   KANBAN_PROJECT_URL: https://github.com/orgs/PrintMakerLab/projects/3
   TRACKER_PROJECT_URL: https://github.com/orgs/PrintMakerLab/projects/4
@@ -19,7 +22,7 @@ jobs:
     name: Add security, bug and team selected issues to the Kanban project
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/add-to-project@v0.5.0
+      - uses: actions/add-to-project@v2.0.1
         with:
           labeled: ${{ env.LABEL_BUG }}, ${{ env.LABEL_BACKLOG }}, ${{ env.LABEL_SECURITY }}
           project-url: ${{ env.KANBAN_PROJECT_URL }}
@@ -29,7 +32,7 @@ jobs:
     name: Add all issues to the Issue tracker project
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/add-to-project@v0.5.0
+      - uses: actions/add-to-project@v2.0.1
         with:
           project-url: ${{ env.TRACKER_PROJECT_URL }}
           github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}
