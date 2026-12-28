@@ -1416,3 +1416,14 @@ def test_similar_command_is_not_dropped_with_a_waiting_print(env):
         send_manual_command(env, command)
     assert env.device._drop_print_commands()
     assert env.commands() == ["M240", "M230 S1"]
+
+
+def test_similar_command_is_not_taken_for_the_start_of_the_selected_file(env):
+    for command in ("m23 part.gcode", "m240", "m24"):
+        send_manual_command(env, command)
+    env.device.write_socket_data()
+    assert env.sent("M240\r\n") == 1
+    assert env.sent("M23 part.gcode") == env.sent("M24\r\n") == 0
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24\r\n") == 1

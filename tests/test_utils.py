@@ -25,6 +25,7 @@ def test_invalid_update_interval_gives_the_default(value):
     ("m28 a.gcode", "M28 a.gcode"),
     ("m32 a.gcode", "M32 a.gcode"),
     ("m32 s60 p !/Part.gco#", "M32 S60 P !/Part.gco#"),
+    ("m32 !Dir/a!b.gco#", "M32 !Dir/a!b.gco#"),
     ("m33 a.gcode", "M33 a.gcode"),
     ("m928 log.gcode", "M928 log.gcode"),
     ("m16 My Printer", "M16 My Printer"),
