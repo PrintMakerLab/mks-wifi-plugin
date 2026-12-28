@@ -245,6 +245,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._setAcceptsCommands(True)
         self._socket.readyRead.connect(self.on_read)
         self._socket.connected.connect(self._on_socket_connected)
+        self._socket.disconnected.connect(self._on_socket_disconnected)
         self.setConnectionState(ConnectionState.Connecting)
         self._apply_update_interval()
         # A tick without a connection tries again, so a slow network gets the whole interval
@@ -253,6 +254,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _on_socket_connected(self) -> None:
         # The first status request and the file list must not wait for a long interval
+        self._shorten_update_interval()
+
+    def _on_socket_disconnected(self) -> None:
+        # The next tick notices the lost connection and tries again. When the plugin closes the
+        # socket itself, connect() sets the interval again afterwards.
         self._shorten_update_interval()
 
     def _apply_update_interval(self) -> None:

@@ -557,6 +557,12 @@ def test_established_connection_does_not_start_the_timer_during_an_upload(env, s
     assert not env.device._update_timer.active
 
 
+def socket_disconnects(env):
+    """Calls the handler of the disconnected signal, like Qt does"""
+    env.connected = False
+    env.device._socket.disconnected.connect.call_args.args[0]()
+
+
 def connect_and_poll(env, interval):
     env.metadata[env.module.Constants.UPDATE_INTERVAL] = interval
     env.device.connect()
@@ -584,6 +590,26 @@ def test_command_does_not_wait_for_a_long_interval(env):
     env.device._update()
     assert env.sent("M997") == status_requests + 1
     assert timer.interval() == 60000
+
+
+def test_lost_connection_is_noticed_quickly_with_a_long_interval(env):
+    connect_and_poll(env, "60")
+    timer = env.device._update_timer
+    socket_disconnects(env)
+    assert timer.interval() == 2000
+    assert timer.active
+    env.device._update()  # the first retry, further ones use the interval of the user
+    assert timer.interval() == 60000
+
+
+def test_lost_connection_does_not_start_the_timer_during_an_upload(env, send):
+    connect_and_poll(env, "60")
+    send("a")
+    socket_disconnects(env)
+    assert not env.device._update_timer.active
+    env.uploads[0].finish()
+    assert env.device._update_timer.interval() == 2000
+    assert env.device._update_timer.active
 
 
 def test_command_keeps_a_shorter_interval(env):
