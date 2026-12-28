@@ -908,14 +908,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if self._is_upload_running():
             self.show_error_message(self._translations.get("error_2"))
             return
-        if self._wait_for_status(self._write_to_printer):
-            return
-        return self._write_to_printer()
-
-    def _write_to_printer(self) -> Optional[bool]:
-        if self._is_upload_running():
-            self.show_error_message(self._translations.get("error_2"))
-            return
+        if self._waiting_upload is not None:
+            return  # a second click
         self.writeStarted.emit(self)
         active_build_plate = Application.getInstance().getMultiBuildPlateModel(
         ).activeBuildPlate
@@ -923,7 +917,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if not hasattr(scene, "gcode_dict"):
             self.setInformation(self._translations.get("gcode_prepare"))
             return False
-        self._gcode = []
+        gcode_lines = []
         gcode_dict = getattr(scene, "gcode_dict")
         gcode_list = gcode_dict.get(active_build_plate, None)
         if gcode_list is not None:
@@ -931,20 +925,32 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             for gcode in gcode_list:
                 if gcode[:len(self._setting_keyword)] == self._setting_keyword:
                     has_settings = True
-                self._gcode.append(gcode)
+                gcode_lines.append(gcode)
             # Serialise the current container stack and put it at the end of the file.
             if not has_settings:
                 settings = self._serialiseSettings(
                     Application.getInstance().getGlobalContainerStack())
-                self._gcode.append(settings)
+                gcode_lines.append(settings)
         else:
             self.setInformation(self._translations.get("gcode_prepare"))
             return False
 
         Logger.log("d", "mks ready for print")
-        self.startPrint()
+        job_name = Application.getInstance().getPrintInformation().jobName
 
-    def startPrint(self):
+        def start_print() -> None:
+            self._gcode = gcode_lines
+            self.startPrint(job_name)
+
+        # Cura can slice again or show another plate during the wait, so all data of the print is
+        # collected before
+        if not self._wait_for_status(start_print):
+            start_print()
+
+    def startPrint(self, job_name: Optional[str] = None):
+        if self._is_upload_running():
+            self.show_error_message(self._translations.get("error_2"))
+            return
         global_container_stack = CuraApplication.getInstance(
         ).getGlobalContainerStack()
         if not global_container_stack:
@@ -966,8 +972,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 self._translations.get("file_send_failed2"))
             self._error_message.show()
             return
-        job_name = Application.getInstance().getPrintInformation(
-        ).jobName.strip()
+        if job_name is None:
+            job_name = Application.getInstance().getPrintInformation().jobName
+        job_name = job_name.strip()
         if job_name == "":
             job_name = "cura_file"
         filename = "%s.gcode" % job_name

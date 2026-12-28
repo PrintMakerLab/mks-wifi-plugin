@@ -1106,3 +1106,38 @@ def test_upload_does_not_wait_without_a_connection(old_status, send):
     env.connected = False
     send("a")
     assert env.names() == ["a.gcode"]
+
+
+def test_upload_uses_the_gcode_from_the_click(old_status):
+    env = old_status
+    env.print_job("a", gcode="G28 first\n")
+    # Cura slices again: it empties the same list and fills it slowly
+    env.scene.gcode_dict[0][:] = [";SETTING_3 {}\n", "G28 half\n"]
+    env.scene.gcode_dict[1] = [";SETTING_3 {}\n", "G28 other plate\n"]
+    env.app.getMultiBuildPlateModel.return_value.activeBuildPlate = 1
+    env.app.getPrintInformation.return_value.jobName = "b"
+    env.device._gcode = None  # as "Upload file" does
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    assert env.names() == ["a.gcode"]
+    assert env.uploads[0]._data == b";SETTING_3 {}\nG28 first\n"
+
+
+def test_gcode_is_collected_once_and_after_the_preview_is_added(old_status):
+    env = old_status
+    env.device.writeStarted.emit.side_effect = (
+        lambda device: env.scene.gcode_dict[0].insert(0, ";preview\n"))
+    env.print_job("a")
+    env.print_job("a")  # a second click while the first one waits
+    env.device.read_line("M997 IDLE")
+    run_event_loop(env)
+    env.device.writeStarted.emit.assert_called_once_with(env.device)
+    assert env.uploads[0]._data.startswith(b";preview\n")
+
+
+def test_gcode_is_released_when_the_waiting_upload_is_cancelled(old_status):
+    env = old_status
+    env.print_job("a")
+    env.device.disconnect()
+    assert env.device._waiting_upload is None
+    assert env.device._gcode is None
