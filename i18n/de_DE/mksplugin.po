@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MKS WiFi Plugin\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2023-11-14 09:14+0000\n"
+"POT-Creation-Date: 2026-12-28 06:53+0000\n"
 "PO-Revision-Date: 2022-04-02 15:34+0200\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -18,149 +18,27 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.0.1\n"
 
-#: MKSOutputDevice.py:174 qml/MachineConfig.qml:731
+#: MachineConfig.py:24
+msgctxt "@action"
+msgid "MKS WiFi Plugin"
+msgstr "MKS WLAN Modul"
+
+#: MachineConfig.py:365 qml/MonitorItem.qml:352 qml/MonitorItem.qml:369
+#: qml/MachineConfig.qml:370 qml/MachineConfig.qml:419
+#: qml/MachineConfig.qml:462
+msgctxt "@label"
+msgid "Custom"
+msgstr "benutzerdefiniert"
+
+#: MKSDialog.py:41
 msgctxt "@action:button"
-msgid "Cancel"
-msgstr "Abbrechen"
+msgid "Yes"
+msgstr "Ja"
 
-#: MKSOutputDevice.py:175
+#: MKSDialog.py:42
 msgctxt "@action:button"
-msgid "Print over TFT"
-msgstr "Drucke über TFT"
-
-#: MKSOutputDevice.py:176
-msgctxt "@properties:tooltip"
-msgid "Print over TFT"
-msgstr "Drucke über TFT"
-
-#: MKSOutputDevice.py:177
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <message>!"
-msgid "Connected to TFT on <message>{0}</message>"
-msgstr "Über TFT verbunden mit <message>{0}</message>"
-
-#: MKSOutputDevice.py:178
-#, python-brace-format
-msgctxt "@action:button Don't translate the XML tags <message>!"
-msgid "Print over <message>{0}</message>"
-msgstr "Drucke über <message>{0}</message>"
-
-#: MKSOutputDevice.py:179
-#, python-brace-format
-msgctxt "@properties:tooltip Don't translate the XML tags <message>!"
-msgid "Print over <message>{0}</message>"
-msgstr "Drucke über <message>{0}</message>"
-
-#: MKSOutputDevice.py:180
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <filename>!"
-msgid "<filename>{0}</filename> already exists."
-msgstr "<filename>{0}</filename> existiert schon."
-
-#: MKSOutputDevice.py:181
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <filename>!"
-msgid "<filename>{0}</filename> already exists, please rename it."
-msgstr "<filename>{0}</filename> existiert schon, bitte umbenennen."
-
-#: MKSOutputDevice.py:182
-msgctxt "@info:status"
-msgid "File name can not include chinese."
-msgstr "Dateiname kann keine chinesische Zeichen aufnehmen."
-
-#: MKSOutputDevice.py:183
-msgctxt "@info:status"
-msgid "File name can not include chinese, please rename it."
-msgstr "Dateiname kann keine chinesische Zeichen aufnehmen, bitte umbenennen."
-
-#: MKSOutputDevice.py:184
-msgctxt "@info:status"
-msgid "File name is too long to upload."
-msgstr "Dateiname ist für das Hochladen zu lang."
-
-#: MKSOutputDevice.py:185
-msgctxt "@info:status"
-msgid "File name is too long to upload, please rename it."
-msgstr "Dateiname ist für das Hochladen zu lang, bitte umbenennen/kürzen."
-
-#: MKSOutputDevice.py:186
-msgctxt "@info:status"
-msgid "Sending file to printer"
-msgstr "Datei wird zum Drucker gesendet"
-
-#: MKSOutputDevice.py:187
-msgctxt "@info:status"
-msgid "Uploading print job to printer"
-msgstr "Lade den Druckauftrag zum Drucker hoch"
-
-#: MKSOutputDevice.py:188
-msgctxt "@info:title"
-msgid "Sending Print Job"
-msgstr "Sende den Druckauftrag"
-
-#: MKSOutputDevice.py:189
-msgctxt "@label"
-msgid "Print job"
-msgstr "Druckauftrag"
-
-#: MKSOutputDevice.py:190
-msgctxt "@info:status"
-msgid "File cannot be transferred during printing."
-msgstr "Datei kann während des Druckens nicht gesendet werden."
-
-#: MKSOutputDevice.py:191
-#, fuzzy
-msgctxt "@info:status"
-msgid "Send file to printer failed. Check printer SD card."
-msgstr "Dateitransfer zum Drucker gescheitert."
-
-#: MKSOutputDevice.py:192
-msgctxt "@info:status"
-msgid "Now is printing. Send file to printer failed."
-msgstr ""
-"Es wird gerade gedruckt. Dateiübertragung an den Drucker fehlgeschlagen."
-
-#: MKSOutputDevice.py:193
-msgctxt "@info:status"
-msgid "Print job was successfully sent to the printer."
-msgstr "Der Druckauftrag wurde erfolgreich zum Drucker gesendet."
-
-#: MKSOutputDevice.py:194
-msgctxt "@warning:status"
-msgid "Please prepare G-code before exporting."
-msgstr "Bitte bereite den G-Code vor, bevor er exportiert wird."
-
-#: MKSOutputDevice.py:195
-msgctxt "@info:status"
-msgid "TFT Connect succeed"
-msgstr "TFT-Verbindung erfolgreich"
-
-#: MKSOutputDevice.py:196
-#, fuzzy
-msgctxt "@info:status"
-msgid "Error: Command can not send"
-msgstr "Fehler: Befehl konnte nicht gesendet werden"
-
-#: MKSOutputDevice.py:197
-msgctxt "@info:status"
-msgid "Error: Another file is uploading, please try later."
-msgstr ""
-"Fehler: es wird gerade eine andere Datei hochgeladen, bitte später versuchen."
-
-#: MKSOutputDevice.py:198
-msgctxt "@info:title"
-msgid "Choose file"
-msgstr "Wähle eine Datei"
-
-#: MKSOutputDevice.py:199
-msgctxt "@label"
-msgid "G-code"
-msgstr "G-code"
-
-#: MKSOutputDevice.py:200
-msgctxt "@label"
-msgid "All"
-msgstr "Alles"
+msgid "No"
+msgstr "Nein"
 
 #: MKSOutputDevicePlugin.py:71
 #, python-brace-format
@@ -174,131 +52,404 @@ msgctxt "@info:status Don't translate the XML tags <message>!"
 msgid "<message>{0}</message> printer disconnected!"
 msgstr "<message>{0}</message> Drucker nicht verbunden!"
 
-#: MKSDialog.py:41
+#: MKSOutputDevice.py:178 qml/MachineConfig.qml:821
 msgctxt "@action:button"
-msgid "Yes"
-msgstr "Ja"
+msgid "Cancel"
+msgstr "Abbrechen"
 
-#: MKSDialog.py:42
+#: MKSOutputDevice.py:179
 msgctxt "@action:button"
-msgid "No"
-msgstr "Nein"
+msgid "Print over TFT"
+msgstr "Drucke über TFT"
 
-#: MachineConfig.py:24
-msgctxt "@action"
-msgid "MKS WiFi Plugin"
-msgstr "MKS WLAN Modul"
+#: MKSOutputDevice.py:180
+msgctxt "@properties:tooltip"
+msgid "Print over TFT"
+msgstr "Drucke über TFT"
 
-#: MachineConfig.py:284 qml/MachineConfig.qml:377 qml/MachineConfig.qml:425
-#: qml/MachineConfig.qml:468 qml/MonitorItem.qml:287 qml/MonitorItem.qml:304
+#: MKSOutputDevice.py:181
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <message>!"
+msgid "Connected to TFT on <message>{0}</message>"
+msgstr "Über TFT verbunden mit <message>{0}</message>"
+
+#: MKSOutputDevice.py:182
+#, python-brace-format
+msgctxt "@action:button Don't translate the XML tags <message>!"
+msgid "Print over <message>{0}</message>"
+msgstr "Drucke über <message>{0}</message>"
+
+#: MKSOutputDevice.py:183
+#, python-brace-format
+msgctxt "@properties:tooltip Don't translate the XML tags <message>!"
+msgid "Print over <message>{0}</message>"
+msgstr "Drucke über <message>{0}</message>"
+
+#: MKSOutputDevice.py:184
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <filename>!"
+msgid "<filename>{0}</filename> already exists."
+msgstr "<filename>{0}</filename> existiert schon."
+
+#: MKSOutputDevice.py:185
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <filename>!"
+msgid "<filename>{0}</filename> already exists, please rename it."
+msgstr "<filename>{0}</filename> existiert schon, bitte umbenennen."
+
+#: MKSOutputDevice.py:186
+msgctxt "@info:status"
+msgid "File name can not include chinese."
+msgstr "Dateiname kann keine chinesische Zeichen aufnehmen."
+
+#: MKSOutputDevice.py:187
+msgctxt "@info:status"
+msgid "File name can not include chinese, please rename it."
+msgstr "Dateiname kann keine chinesische Zeichen aufnehmen, bitte umbenennen."
+
+#: MKSOutputDevice.py:188
+msgctxt "@info:status"
+msgid "File name is too long to upload."
+msgstr "Dateiname ist für das Hochladen zu lang."
+
+#: MKSOutputDevice.py:189
+msgctxt "@info:status"
+msgid "File name is too long to upload, please rename it."
+msgstr "Dateiname ist für das Hochladen zu lang, bitte umbenennen/kürzen."
+
+#: MKSOutputDevice.py:190
+msgctxt "@info:status"
+msgid "Sending file to printer"
+msgstr "Datei wird zum Drucker gesendet"
+
+#: MKSOutputDevice.py:191
+msgctxt "@info:status"
+msgid "Uploading print job to printer"
+msgstr "Lade den Druckauftrag zum Drucker hoch"
+
+#: MKSOutputDevice.py:192
+msgctxt "@info:title"
+msgid "Sending Print Job"
+msgstr "Sende den Druckauftrag"
+
+#: MKSOutputDevice.py:193
 msgctxt "@label"
-msgid "Custom"
-msgstr "benutzerdefiniert"
+msgid "Print job"
+msgstr "Druckauftrag"
 
-#: qml/MachineConfig.qml:58
+#: MKSOutputDevice.py:194
+msgctxt "@info:status"
+msgid "File cannot be transferred during printing."
+msgstr "Datei kann während des Druckens nicht gesendet werden."
+
+#: MKSOutputDevice.py:195
+#, fuzzy
+msgctxt "@info:status"
+msgid "Send file to printer failed. Check printer SD card."
+msgstr "Dateitransfer zum Drucker gescheitert."
+
+#: MKSOutputDevice.py:196
+msgctxt "@info:status"
+msgid "Now is printing. Send file to printer failed."
+msgstr ""
+"Es wird gerade gedruckt. Dateiübertragung an den Drucker fehlgeschlagen."
+
+#: MKSOutputDevice.py:197
+msgctxt "@info:status"
+msgid "Print job was successfully sent to the printer."
+msgstr "Der Druckauftrag wurde erfolgreich zum Drucker gesendet."
+
+#: MKSOutputDevice.py:198
+msgctxt "@info:status"
+msgid ""
+"File was sent completely, but the printer did not confirm the upload. Please "
+"check the file list on the printer."
+msgstr ""
+
+#: MKSOutputDevice.py:199
+msgctxt "@warning:status"
+msgid "Please prepare G-code before exporting."
+msgstr "Bitte bereite den G-Code vor, bevor er exportiert wird."
+
+#: MKSOutputDevice.py:200
+msgctxt "@info:status"
+msgid "TFT Connect succeed"
+msgstr "TFT-Verbindung erfolgreich"
+
+#: MKSOutputDevice.py:201
+#, fuzzy
+msgctxt "@info:status"
+msgid "Error: Command can not send"
+msgstr "Fehler: Befehl konnte nicht gesendet werden"
+
+#: MKSOutputDevice.py:202
+msgctxt "@info:status"
+msgid "Error: Another file is uploading, please try later."
+msgstr ""
+"Fehler: es wird gerade eine andere Datei hochgeladen, bitte später versuchen."
+
+#: MKSOutputDevice.py:203
+msgctxt "@info:title"
+msgid "Choose file"
+msgstr "Wähle eine Datei"
+
+#: MKSOutputDevice.py:204
+msgctxt "@label"
+msgid "G-code"
+msgstr "G-code"
+
+#: MKSOutputDevice.py:205
+msgctxt "@label"
+msgid "All"
+msgstr "Alles"
+
+#: qml/MonitorItem.qml:176
+msgctxt "@label"
+msgid "E0"
+msgstr "E0"
+
+#: qml/MonitorItem.qml:208
+msgctxt "@label"
+msgid "E1"
+msgstr "E1"
+
+#: qml/MonitorItem.qml:284
+msgctxt "@label"
+msgid "Resume"
+msgstr "Weitermachen"
+
+#: qml/MonitorItem.qml:286
+msgctxt "@label"
+msgid "Pause"
+msgstr "Pausieren"
+
+#: qml/MonitorItem.qml:298
+msgctxt "@label"
+msgid "Abort Print"
+msgstr "Druck abbrechen"
+
+#: qml/MonitorItem.qml:310
+msgctxt "@action:button"
+msgid "More"
+msgstr "Mehr"
+
+#: qml/MonitorItem.qml:325
+msgctxt "@title:window"
+msgid "Open file(s)"
+msgstr "Öffne Datei(en)"
+
+#: qml/MonitorItem.qml:339
+msgctxt "@label"
+msgid "Drive prefix:"
+msgstr ""
+
+#: qml/MonitorItem.qml:350
+msgctxt "@label"
+msgid "None"
+msgstr ""
+
+#: qml/MonitorItem.qml:384
+msgctxt "@label"
+msgid ""
+"If the Print/Delete buttons aren't working, adjust the Drive prefix above. \n"
+"Choose 'None' or '1:/' based on your printer's firmware (e.g., 'None' for "
+"Marlin, '1:/' for FlyingBear Ghost)."
+msgstr ""
+
+#: qml/MonitorItem.qml:439
+msgctxt "@action:button"
+msgid "Delete"
+msgstr "Lösche"
+
+#: qml/MonitorItem.qml:451
+msgctxt "@action:button"
+msgid "Print"
+msgstr "Drucke"
+
+#: qml/MonitorItem.qml:468
+msgctxt "@title:window"
+msgid "More"
+msgstr "Mehr"
+
+#: qml/MonitorItem.qml:487
+msgctxt "@action:button"
+msgid "SD Files"
+msgstr "SD Dateien"
+
+#: qml/MonitorItem.qml:491
+msgctxt "@tooltip"
+msgid "Browse SD card in 3D printer."
+msgstr "SD Karteninhalt im 3D-Drucker auflisten"
+
+#: qml/MonitorItem.qml:501
+msgctxt "@action:button"
+msgid "Send Print Job"
+msgstr "Sende Druckauftrag"
+
+#: qml/MonitorItem.qml:505
+msgctxt "@tooltip"
+msgid "Select and send G-Code file to 3D printer."
+msgstr "Wähle und sende die G-Code-Datei zum 3D-Drucker."
+
+#: qml/MonitorItem.qml:514
+msgctxt "@action:button"
+msgid "Fan On"
+msgstr "Lüfter an"
+
+#: qml/MonitorItem.qml:518
+msgctxt "@tooltip"
+msgid "Turn fan on."
+msgstr "Schalte Lüfter an."
+
+#: qml/MonitorItem.qml:526
+msgctxt "@action:button"
+msgid "Fan Off"
+msgstr "Lüfter aus"
+
+#: qml/MonitorItem.qml:530
+msgctxt "@tooltip"
+msgid "Turn fan off."
+msgstr "Schalte Lüfter aus"
+
+#: qml/MonitorItem.qml:540
+msgctxt "@action:button"
+msgid "Cool Down"
+msgstr "Abkühlen"
+
+#: qml/MonitorItem.qml:544
+msgctxt "@tooltip"
+msgid "Cool down heated bed and exptuder."
+msgstr "Aufgeheiztes Druckbett und Düse abkühlen"
+
+#: qml/MonitorItem.qml:554
+msgctxt "@action:button"
+msgid "Unlock Motors"
+msgstr "Motoren freigeben"
+
+#: qml/MonitorItem.qml:558
+msgctxt "@tooltip"
+msgid "Unlock 3D printer motors."
+msgstr "3D-Drucker-Motoren freigeben"
+
+#: qml/MachineConfig.qml:52
 msgctxt "@title:tab"
 msgid "Network settings"
 msgstr "Netzwerkeinstellungen"
 
-#: qml/MachineConfig.qml:59
+#: qml/MachineConfig.qml:53
 msgctxt "@title:tab"
 msgid "Preview settings"
 msgstr "Einstellungen der Vorschau"
 
-#: qml/MachineConfig.qml:60
+#: qml/MachineConfig.qml:54
 #, fuzzy
 msgctxt "@title:tab"
 msgid "Advanced settings"
 msgstr "Einstellungen der Vorschau"
 
-#: qml/MachineConfig.qml:120
+#: qml/MachineConfig.qml:114
 msgctxt "@label"
 msgid "WiFi support"
 msgstr "WLAN Unterstützung"
 
-#: qml/MachineConfig.qml:147
+#: qml/MachineConfig.qml:141
 msgctxt "@action:button"
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: qml/MachineConfig.qml:158
+#: qml/MachineConfig.qml:152
 msgctxt "@action:button"
 msgid "Edit"
 msgstr "Ändern"
 
-#: qml/MachineConfig.qml:169
+#: qml/MachineConfig.qml:163
 msgctxt "@action:button"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: qml/MachineConfig.qml:251 qml/MKSConnectBtn.qml:73
+#: qml/MachineConfig.qml:245 qml/MKSConnectBtn.qml:73
 msgctxt "@action:button"
 msgid "Connect"
 msgstr "Verbinden"
 
-#: qml/MachineConfig.qml:277
+#: qml/MachineConfig.qml:271
 msgctxt "@action:button"
 msgid "Disconnect"
 msgstr "Unterbrechen"
 
-#: qml/MachineConfig.qml:324
+#: qml/MachineConfig.qml:318
 msgctxt "@label"
 msgid "Screenshot support"
 msgstr "Bildschirmfoto aktivieren"
 
-#: qml/MachineConfig.qml:360
+#: qml/MachineConfig.qml:353
 msgctxt "@label"
 msgid "Printer model"
 msgstr "Druckermodell"
 
-#: qml/MachineConfig.qml:403
+#: qml/MachineConfig.qml:397
 msgctxt "@label"
 msgid "Simage"
 msgstr "Simage"
 
-#: qml/MachineConfig.qml:446
+#: qml/MachineConfig.qml:440
 msgctxt "@label"
 msgid "Gimage"
 msgstr "Gimage"
 
-#: qml/MachineConfig.qml:507
+#: qml/MachineConfig.qml:501
 msgctxt "@label"
 msgid "Maximum file name length (0..255, 30 by default)"
 msgstr "Maximale Länge des Dateinames (0..255, 30 ist voreingestellt)"
 
-#: qml/MachineConfig.qml:542
+#: qml/MachineConfig.qml:536
 msgctxt "@label"
 msgid "Auto file renaming (if name is too long or already exists)"
 msgstr ""
 "Automatisches Umbenennen und Kürzen des Dateinamens (wenn der Dateiname zu "
 "lang ist oder schon existiert)"
 
-#: qml/MachineConfig.qml:570
+#: qml/MachineConfig.qml:564
 msgctxt "@label"
 msgid "Start printing after file upload"
 msgstr ""
 
-#: qml/MachineConfig.qml:598
+#: qml/MachineConfig.qml:592
 msgctxt "@label"
 msgid "Switch to Monitor Tab after file upload"
 msgstr ""
 
-#: qml/MachineConfig.qml:631
+#: qml/MachineConfig.qml:620
+msgctxt "@label"
+msgid "Camera view (experimental feature)"
+msgstr ""
+
+#: qml/MachineConfig.qml:646
+msgctxt "@label"
+msgid "Camera URL (MJPG-streamer stream URL)"
+msgstr ""
+
+#: qml/MachineConfig.qml:680
+msgctxt "@label"
+msgid "Camera video zoom (1.0 by default)"
+msgstr ""
+
+#: qml/MachineConfig.qml:721
 msgctxt "@label"
 msgid "MKS WiFi Plugin is active for this printer"
 msgstr "MKS WLAN Modul aktivieren:"
 
-#: qml/MachineConfig.qml:669
+#: qml/MachineConfig.qml:759
 msgctxt "@title:window"
 msgid "Adding a new printer"
 msgstr "Neuen Drucker hinzufügen"
 
-#: qml/MachineConfig.qml:711
+#: qml/MachineConfig.qml:801
 msgctxt "@alabel"
 msgid "Enter the IP address or hostname of your printer on the network."
 msgstr "Geben Sie die IP-Adresse oder Hostname Ihres Druckers ein"
 
-#: qml/MachineConfig.qml:739
+#: qml/MachineConfig.qml:829
 msgctxt "@action:button"
 msgid "OK"
 msgstr "OK"
@@ -322,131 +473,3 @@ msgstr "Verbindungsaufbau mit dem Drucker"
 msgctxt "@action:button"
 msgid "Close"
 msgstr "Schließen"
-
-#: qml/MonitorItem.qml:111
-msgctxt "@label"
-msgid "E0"
-msgstr "E0"
-
-#: qml/MonitorItem.qml:143
-msgctxt "@label"
-msgid "E1"
-msgstr "E1"
-
-#: qml/MonitorItem.qml:219
-msgctxt "@label"
-msgid "Resume"
-msgstr "Weitermachen"
-
-#: qml/MonitorItem.qml:221
-msgctxt "@label"
-msgid "Pause"
-msgstr "Pausieren"
-
-#: qml/MonitorItem.qml:233
-msgctxt "@label"
-msgid "Abort Print"
-msgstr "Druck abbrechen"
-
-#: qml/MonitorItem.qml:245
-msgctxt "@action:button"
-msgid "More"
-msgstr "Mehr"
-
-#: qml/MonitorItem.qml:260
-msgctxt "@title:window"
-msgid "Open file(s)"
-msgstr "Öffne Datei(en)"
-
-#: qml/MonitorItem.qml:274
-msgctxt "@label"
-msgid "Drive prefix:"
-msgstr ""
-
-#: qml/MonitorItem.qml:285
-msgctxt "@label"
-msgid "None"
-msgstr ""
-
-#: qml/MonitorItem.qml:319
-msgctxt "@label"
-msgid ""
-"If the Print/Delete buttons aren't working, adjust the Drive prefix above. \n"
-"Choose 'None' or '1:/' based on your printer's firmware (e.g., 'None' for "
-"Marlin, '1:/' for FlyingBear Ghost)."
-msgstr ""
-
-#: qml/MonitorItem.qml:374
-msgctxt "@action:button"
-msgid "Delete"
-msgstr "Lösche"
-
-#: qml/MonitorItem.qml:386
-msgctxt "@action:button"
-msgid "Print"
-msgstr "Drucke"
-
-#: qml/MonitorItem.qml:403
-msgctxt "@title:window"
-msgid "More"
-msgstr "Mehr"
-
-#: qml/MonitorItem.qml:422
-msgctxt "@action:button"
-msgid "SD Files"
-msgstr "SD Dateien"
-
-#: qml/MonitorItem.qml:426
-msgctxt "@tooltip"
-msgid "Browse SD card in 3D printer."
-msgstr "SD Karteninhalt im 3D-Drucker auflisten"
-
-#: qml/MonitorItem.qml:436
-msgctxt "@action:button"
-msgid "Send Print Job"
-msgstr "Sende Druckauftrag"
-
-#: qml/MonitorItem.qml:440
-msgctxt "@tooltip"
-msgid "Select and send G-Code file to 3D printer."
-msgstr "Wähle und sende die G-Code-Datei zum 3D-Drucker."
-
-#: qml/MonitorItem.qml:449
-msgctxt "@action:button"
-msgid "Fan On"
-msgstr "Lüfter an"
-
-#: qml/MonitorItem.qml:453
-msgctxt "@tooltip"
-msgid "Turn fan on."
-msgstr "Schalte Lüfter an."
-
-#: qml/MonitorItem.qml:461
-msgctxt "@action:button"
-msgid "Fan Off"
-msgstr "Lüfter aus"
-
-#: qml/MonitorItem.qml:465
-msgctxt "@tooltip"
-msgid "Turn fan off."
-msgstr "Schalte Lüfter aus"
-
-#: qml/MonitorItem.qml:475
-msgctxt "@action:button"
-msgid "Cool Down"
-msgstr "Abkühlen"
-
-#: qml/MonitorItem.qml:479
-msgctxt "@tooltip"
-msgid "Cool down heated bed and exptuder."
-msgstr "Aufgeheiztes Druckbett und Düse abkühlen"
-
-#: qml/MonitorItem.qml:489
-msgctxt "@action:button"
-msgid "Unlock Motors"
-msgstr "Motoren freigeben"
-
-#: qml/MonitorItem.qml:493
-msgctxt "@tooltip"
-msgid "Unlock 3D printer motors."
-msgstr "3D-Drucker-Motoren freigeben"
