@@ -24,11 +24,8 @@ Cura.MachineAction {
 
     function connectPrinter() {
         if(base.selectedPrinter) {
-            if(manager.getCurrentAddress() != base.selectedPrinter)
-            {
-                manager.mks_connect_printer(base.selectedPrinter);
-                completed();
-            }
+            manager.mks_connect_printer(base.selectedPrinter);
+            completed();
         }
     }
 

@@ -194,13 +194,18 @@ class MachineConfig(MachineAction):
     @pyqtSlot(str)
     def mks_connect_printer(self, address):
         Logger.log("d", "mks_connect_printer %s", address)
+        is_same_address = address == self.getCurrentAddress()
         global_container_stack = self._application.getGlobalContainerStack()
         if global_container_stack:
             global_container_stack.setMetaDataEntry(Constants.CURRENT_IP, address)
 
         if self._network_plugin:
             # Ensure that the connection states are refreshed.
-            self._network_plugin.mks_current_ip_check()
+            if is_same_address:
+                # Connecting again after a lost connection must not cancel an upload
+                self._network_plugin.mks_reconnect_current_printer()
+            else:
+                self._network_plugin.mks_current_ip_check()
 
     @pyqtSlot(result=bool)
     def pluginEnabled(self):

@@ -112,3 +112,22 @@ def test_disabling_the_plugin_removes_the_interval(config):
     config.machine.pluginDisable()
 
     assert KEY not in config.metadata
+
+
+def test_connect_to_the_same_address_reconnects(config):
+    config.metadata[CURRENT_IP] = "192.168.0.10"
+
+    config.machine.mks_connect_printer("192.168.0.10")
+
+    config.plugin.mks_reconnect_current_printer.assert_called_once_with()
+    config.plugin.mks_current_ip_check.assert_not_called()
+
+
+def test_connect_to_another_address_changes_the_printer(config):
+    config.metadata[CURRENT_IP] = "192.168.0.10"
+
+    config.machine.mks_connect_printer("192.168.0.11")
+
+    assert config.metadata[CURRENT_IP] == "192.168.0.11"
+    config.plugin.mks_current_ip_check.assert_called_once_with()
+    config.plugin.mks_reconnect_current_printer.assert_not_called()
