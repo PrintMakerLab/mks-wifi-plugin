@@ -23,12 +23,14 @@ jobs:
     steps:
       # With the default token, the label would not start the check of the labels.
       - name: Generate token
-        uses: actions/create-github-app-token@v3
+        # actions/create-github-app-token cannot read the stored private key ("Invalid keyData").
+        uses: tibdex/github-app-token@v2.1.0
         id: generate_token
         with:
-          client-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-pull-requests: write
+          app_id: ${{ secrets.APP_ID }}
+          private_key: ${{ secrets.APP_PRIVATE_KEY }}
+          permissions: '{"pull_requests": "write"}'
+          repositories: '["${{ github.event.repository.name }}"]'
 
       # The types are checked in pull-request-validation-title.yml.
       - name: "Apply label"
