@@ -30,6 +30,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   stopped during an upload, and every way out of an upload must start it again.
 - `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
+  Keep the capitals in upload header names (`Content-Length`): the MKS firmware compares them
+  case-sensitively, and Qt 6.10 sends them in lowercase, see #422.
 
 ## Rules that protect the user's files and prints
 
