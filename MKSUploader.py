@@ -9,6 +9,9 @@ This module sends the request exactly like curl does: one POST with a
 Content-Length header and the raw G-code as body, using Python's http.client
 in a worker thread.
 
+Header names must keep their capitals ("Content-Length"): the MKS firmware
+compares them case-sensitively, and Qt 6.10 sends them in lowercase, see #422.
+
 All callbacks are dispatched through `dispatch` (normally
 Application.callLater) so that they run on the Qt main thread.
 """
@@ -25,9 +28,8 @@ CHUNK_SIZE = 8 * 1024          # small chunks, the ESP8266 has tiny buffers
 CONNECT_TIMEOUT = 10           # seconds
 RESPONSE_TIMEOUT = 120         # module answers after writing to SD -> may be slow
 PROGRESS_INTERVAL = 0.2        # seconds between progress callbacks
-HEADER_BODY_PAUSE = 0.15       # seconds; send headers alone before the body (like curl's
-                               # Expect/100-continue round trip). Cura 5.14 / Qt 6.10 pushed
-                               # headers + 16 KB body in one burst and the module stalled.
+HEADER_BODY_PAUSE = 0.15       # seconds; the headers are sent alone before the body, as in
+                               # the tested uploads
 
 
 class UploadResult:
