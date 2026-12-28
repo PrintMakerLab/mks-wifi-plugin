@@ -244,10 +244,16 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         Logger.log("d", "MKS socket connecting to %s:%s" % (str(self._address), str(self._port)))
         self._setAcceptsCommands(True)
         self._socket.readyRead.connect(self.on_read)
+        self._socket.connected.connect(self._on_socket_connected)
         self.setConnectionState(ConnectionState.Connecting)
         self._apply_update_interval()
-        self._update_timer.setInterval(self._short_interval())
+        # A tick without a connection tries again, so a slow network gets the whole interval
+        self._update_timer.setInterval(self._poll_interval)
         self._update_timer.start()
+
+    def _on_socket_connected(self) -> None:
+        # The first status request and the file list must not wait for a long interval
+        self._shorten_update_interval()
 
     def _apply_update_interval(self) -> None:
         stack = Application.getInstance().getGlobalContainerStack()
@@ -260,8 +266,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._poll_interval = interval * 1000
 
     def _short_interval(self) -> int:
-        """Used while connecting or while a command waits, so that a long interval does not
-        delay them."""
+        """Used after the connection is established and for commands, so that a long interval
+        does not delay them."""
         return min(utils.DEFAULT_UPDATE_INTERVAL * 1000, self._poll_interval)
 
     def _shorten_update_interval(self) -> None:
@@ -978,9 +984,11 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _update(self):
         if self.isSocketInConnectedState():
+            had_commands = not self._command_queue.empty()
             self.write_socket_data()
-            # The interval of the user starts after the first answer of the printer
-            if (self._connection_state == ConnectionState.Connected
+            # The interval of the user starts after the first answer of the printer. A tick with
+            # commands asks for no status, so the next one follows soon to show their effect.
+            if (not had_commands and self._connection_state == ConnectionState.Connected
                     and self._update_timer.interval() != self._poll_interval):
                 self._update_timer.setInterval(self._poll_interval)
         elif self._reconnect_enabled:

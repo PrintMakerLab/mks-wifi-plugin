@@ -498,6 +498,11 @@ def test_status_updates_continue_when_printer_is_busy(env):
     assert env.device._update_timer.active
 
 
+def socket_connects(env):
+    """Calls the handler of the connected signal, like Qt does"""
+    env.device._socket.connected.connect.call_args.args[0]()
+
+
 def printer_answers(env):
     """The first answer after connecting changes the state and asks for the file list"""
     env.device._socket.canReadLine.return_value = False
@@ -512,10 +517,12 @@ def test_update_interval_is_used_after_connecting(env, stored, short, polling, r
         env.metadata[env.module.Constants.UPDATE_INTERVAL] = stored
     timer = env.device._update_timer
     env.device.connect()
-    assert timer.interval() == short
+    assert timer.interval() == polling  # a slow network needs time to connect
     assert timer.active
     assert env.device._reconnect_enabled is reconnect
 
+    socket_connects(env)
+    assert timer.interval() == short
     env.device._update()
     assert env.sent("M997") == 1
     assert timer.interval() == short  # no answer yet
@@ -524,15 +531,38 @@ def test_update_interval_is_used_after_connecting(env, stored, short, polling, r
     assert timer.interval() == short
     env.device._update()
     assert env.sent("M20") == 1
-    assert timer.interval() == polling
+    assert timer.interval() == short  # a status request follows soon
     env.device._update()
+    assert env.sent("M997") == 2
     assert timer.interval() == polling
+
+
+def test_reconnect_attempts_use_the_interval(env):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
+    env.device.connect()
+    env.connected = False
+    env.module.QTcpSocket.reset_mock()
+    env.device._update()
+    env.module.QTcpSocket.assert_called_once_with()
+    assert env.device._update_timer.interval() == 60000
+    assert env.device._update_timer.active
+
+
+def test_established_connection_does_not_start_the_timer_during_an_upload(env, send):
+    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "60"
+    env.device.connect()
+    send("a")
+    socket_connects(env)
+    assert env.device._update_timer.interval() == 2000
+    assert not env.device._update_timer.active
 
 
 def connect_and_poll(env, interval):
     env.metadata[env.module.Constants.UPDATE_INTERVAL] = interval
     env.device.connect()
+    socket_connects(env)
     printer_answers(env)
+    env.device._update()  # sends M20
     env.device._update()
 
 
@@ -548,6 +578,11 @@ def test_command_does_not_wait_for_a_long_interval(env):
     assert len(timer.intervals) == changes
     env.device._update()
     assert env.sent("M25") == env.sent("M106") == 1
+    assert timer.interval() == 2000
+    # The monitor has to show the effect of the command soon
+    status_requests = env.sent("M997")
+    env.device._update()
+    assert env.sent("M997") == status_requests + 1
     assert timer.interval() == 60000
 
 
@@ -653,18 +688,8 @@ def test_reconnect_uses_the_new_interval(env):
     env.device.reconnect_printer()
     old_socket.close.assert_called()
     assert env.device._socket is not old_socket
-    assert env.device._update_timer.interval() == 2000
-    assert env.device._update_timer.active
-    printer_answers(env)
-    env.device._update()
     assert env.device._update_timer.interval() == 10000
-
-
-def test_reconnect_with_a_longer_interval_does_not_keep_the_old_one(env):
-    connect_and_poll(env, "1")
-    env.metadata[env.module.Constants.UPDATE_INTERVAL] = "10"
-    env.device.reconnect_printer()
-    assert env.device._update_timer.interval() == 2000
+    assert env.device._update_timer.active
 
 
 def test_reconnect_does_not_stop_an_upload(env, send):
@@ -679,5 +704,6 @@ def test_reconnect_does_not_stop_an_upload(env, send):
     env.uploads[0].finish()
     assert env.device._update_timer.active
     assert env.device._update_timer.interval() == 2000  # the file list is requested first
+    env.device._update()
     env.device._update()
     assert env.device._update_timer.interval() == 10000
