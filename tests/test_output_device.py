@@ -596,6 +596,26 @@ def test_lost_connection_stays_closed(no_reconnect):
     socket.readyRead.disconnect.assert_called_once()
 
 
+def test_old_commands_are_not_sent_after_a_lost_connection(no_reconnect):
+    env = no_reconnect
+    env.connected = True
+    env.device.sendCommand("M23 a.gcode")
+    env.device.sendCommand("M24")
+    old_socket = env.device._socket
+    env.connected = False
+    set_socket_state(env, "UnconnectedState")
+    env.device._update()
+
+    # The user clicks Connect later
+    env.module.QTcpSocket.return_value = MagicMock()
+    env.device.reconnect_printer()
+    env.connected = True
+    env.device._update()
+    assert env.device._socket is not old_socket
+    assert env.sent("M23") == env.sent("M24") == 0
+    assert env.sent("M997") == 1
+
+
 @pytest.mark.parametrize("state", ["HostLookupState", "ConnectingState"])
 def test_slow_first_connection_is_not_closed(no_reconnect, state):
     env = no_reconnect

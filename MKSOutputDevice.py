@@ -994,6 +994,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._close_connection()
             # A second close would disconnect readyRead again, which raises TypeError
             self._socket = None
+            # The user may connect again much later. An old M23 and M24 would start a print then.
+            self._command_queue = Queue()
 
     def write_socket_data(self):
         if self._socket is None:
