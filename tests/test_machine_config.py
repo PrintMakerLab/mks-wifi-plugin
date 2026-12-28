@@ -52,17 +52,18 @@ def test_default_is_shown_when_nothing_is_saved(config, stored):
     assert config.machine.getUpdateInterval() == "2"
 
 
-def test_new_interval_is_saved_and_reconnects(config):
+@pytest.mark.parametrize("interval", ["-1", "1", "10", "60"])
+def test_new_interval_is_saved_and_reconnects(config, interval):
     config.metadata[CURRENT_IP] = "192.168.0.10"
     saved_at_reconnect = []
     config.plugin.mks_reconnect_current_printer.side_effect = (
         lambda: saved_at_reconnect.append(config.metadata.get(KEY)))
 
-    config.machine.setUpdateInterval("10")
+    config.machine.setUpdateInterval(interval)
 
-    assert config.metadata[KEY] == "10"
+    assert config.metadata[KEY] == interval
     # The new device reads the metadata, so it has to be saved first
-    assert saved_at_reconnect == ["10"]
+    assert saved_at_reconnect == [interval]
 
 
 def test_same_interval_does_not_reconnect(config):

@@ -1,3 +1,6 @@
+# Copyright (c) 2026
+# MKS Plugin is released under the terms of the AGPLv3 or higher.
+
 import pytest
 from plugin_loader import load_plugin_module
 
