@@ -1688,3 +1688,10 @@ def test_unreadable_answer_after_a_good_one_is_logged(env):
     assert len(warnings) == 1
     assert "oops" in warnings[0] and "IDLE" not in warnings[0]
     assert traffic(env) == ["mks recv: M997 IDLE", "mks recv: " + bad.decode()]
+
+
+def test_nothing_is_logged_when_nothing_else_is_sent(env):
+    env.metadata[DEBUG_LOG] = "true"
+    env.device.sendCommand("M24")  # written on its own, the rest stays empty
+    env.device.write_socket_data()
+    assert [line.strip() for line in traffic(env)] == ["_send_data: M24"]

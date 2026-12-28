@@ -1239,7 +1239,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             if self._print_check_started_at is None:
                 self._print_check_started_at = time.monotonic()
         if self.isSocketInConnectedState():
-            self._log_traffic("_send_data: %s" % _send_data)
+            if _send_data:
+                self._log_traffic("_send_data: %s" % _send_data)
             self._socket.write(_send_data.encode(sys.getfilesystemencoding()))
         self._socket.flush()
 

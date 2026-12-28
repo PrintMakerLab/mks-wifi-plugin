@@ -159,3 +159,11 @@ def test_debug_log_without_an_active_printer(config):
 
     assert config.machine.isDebugLogEnabled() is False
     assert DEBUG_LOG not in config.metadata
+
+
+def test_disabling_the_plugin_turns_the_debug_log_off(config):
+    config.machine.setDebugLog("true")
+
+    config.machine.pluginDisable()
+
+    assert DEBUG_LOG not in config.metadata
