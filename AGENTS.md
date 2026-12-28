@@ -23,6 +23,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `qml/MonitorItem.qml`: monitor page
 - `MKSPreview.py`, `encoders/`: preview images added to the G-code
 - `Constants.py`: metadata keys. Users have them saved, so do not rename them
+- `.github/scripts/plugin_version.py`: decides and sets the next version in `plugin.json`. Used by
+  `release-version.yml`
 
 ## Printer behaviour
 
@@ -83,6 +85,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   changes.
 - `tests/test_machine_config_qml.py`: the QML calls only methods that exist, and accepts only
   valid intervals.
+- `tests/test_plugin_version.py`: tests the version rules and runs the script in a temporary git
+  repository.
 - Do not add `tests/__init__.py`: pytest would then import the plugin, which only works in Cura.
 - Passing tests do not prove that it works in Cura or on a printer. Say what was not tested, and
   list the manual checks in the pull request.
@@ -92,6 +96,24 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - Every text for the user goes through `catalog.i18nc("@info:status", "...")`.
 - After a push, a bot opens a pull request that updates `i18n/`. Do not update `.pot` by hand.
 - Never edit `.mo` files by hand. They are compiled from the `.po` files.
+
+## Releases
+
+- Do not change `version` in `plugin.json` on `develop` by hand. After every push to `develop` and
+  every release (not a pre-release), `release-version.yml` updates the draft release and the pull
+  request from branch `patch-version-next`. Do not commit to that branch: the bot overwrites it.
+- Steps to release, for example, `1.5.0`:
+  1. Merge the pull request with version `1.5.0`.
+  2. Create `release-1.5.0` from `develop` and publish the draft release from it. First check that
+     its tag is the same as `version` in `plugin.json`. Correct the tag if it is not.
+  3. Merge the pull request with `1.5.1-dev`.
+- The tag builds the package, and the package takes its version from `plugin.json`. So the tag must
+  be the same as the version. A check after the release reports a difference, but the package is
+  already built then.
+- A pre-release needs its own tag, for example `1.5.0-rc`.
+- For a fix of an old version, set `version` by hand on its release branch. The workflow only
+  changes `develop`.
+- The version of the draft comes from the pull request labels, see `.github/release-drafter.yml`.
 
 ## Git and pull requests
 
