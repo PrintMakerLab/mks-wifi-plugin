@@ -8,9 +8,8 @@ MAX_UPDATE_INTERVAL = 60
 # -1 turns off the reconnect after the connection is lost
 NO_RECONNECT = -1
 
-def parse_update_interval(value):
+def parse_update_interval(value: object) -> int:
     # The value comes from the printer metadata as text, so it is checked here, not in the UI.
-    # This module is imported without Cura in the tests, so it must not import Constants.
     try:
         interval = int(value)
     except (TypeError, ValueError):
