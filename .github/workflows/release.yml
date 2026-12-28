@@ -1,0 +1,126 @@
+name: "Release"
+
+on:
+  # Keeps the release pull request up to date. Merging it creates the release.
+  push:
+    branches:
+      - develop
+  # Creates a pre-release from the chosen branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    name: "Release Please"
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    steps:
+      # With the default token, the checks of the pull request and the package build, which
+      # starts from the new tag, would not run.
+      - name: Generate token
+        uses: tibdex/github-app-token@v2.1.0
+        id: generate_token
+        with:
+          app_id: ${{ secrets.APP_ID }}
+          private_key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Update the pull request or create the release
+        id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.generate_token.outputs.token }}
+          target-branch: develop
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
+
+      # "!cancelled()": the release can exist although the step above failed later, while it
+      # updated the pull request. A second run would not create the release again.
+      - uses: actions/checkout@v7
+        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+        with:
+          persist-credentials: false
+
+      - name: Prepare release body
+        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+        env:
+          RELEASE_NOTES: ${{ steps.release.outputs.body }}
+        run: python3 .github/scripts/plugin_version.py body > "${RUNNER_TEMP}/release-body.md"
+
+      - name: Update release body
+        if: ${{ !cancelled() && steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --notes-file "${RUNNER_TEMP}/release-body.md"
+
+  prerelease:
+    name: "Pre-release"
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: prerelease
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Needs all tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The release pull request knows the next version, for example 1.5.0. The pre-releases of
+      # it are 1.5.0-rc, 1.5.0-rc.2 and so on.
+      - name: Choose the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=$(gh pr list --repo "${GITHUB_REPOSITORY}" --base develop --state open \
+            --label "autorelease: pending" --json headRefName --jq '.[0].headRefName // ""')
+          if [ -z "${branch}" ]; then
+            echo "::error::There is no open release pull request, so there is no next version."
+            exit 1
+          fi
+          VERSION=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/${GITHUB_REPOSITORY}/contents/plugin.json?ref=${branch}" | jq -r .version)
+          export VERSION
+          version=$(python3 .github/scripts/plugin_version.py prerelease)
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create the prerelease tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.version.outputs.version }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG_NAME}" -f sha="${GITHUB_SHA}" > /dev/null
+          if ! gh release create "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --prerelease --verify-tag --title "${TAG_NAME}" \
+            --notes "Prerelease built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}."; then
+            # Without the release, the tag would only use up a version.
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG_NAME}"
+            exit 1
+          fi
+
+  # A tag made with the default token does not start the package build by itself.
+  prerelease-package:
+    name: "Pre-release package"
+    needs: prerelease
+    permissions:
+      contents: write
+    uses: ./.github/workflows/create_release_with_packages.yml
+    with:
+      tag: ${{ needs.prerelease.outputs.version }}

@@ -1,11 +1,8 @@
-"""Read and change the plugin version in plugin.json.
+"""Helpers for the release workflows. Run a command in the root of the repository:
 
-Used by the workflow release-version.yml. Run a command in the root of the repository:
-
-update: offer the next version. Reads DRAFT_VERSION and RELEASE_NOTES of the draft release.
-check-tag: compare RELEASE_TAG with the version in plugin.json at that tag.
-
-Both write to GITHUB_OUTPUT (update only) and GITHUB_STEP_SUMMARY, if they are set.
+set: write VERSION into plugin.json.
+prerelease: print the next free pre-release version of VERSION, like 1.5.0-rc.
+body: print the text of the GitHub release, made from RELEASE_NOTES of Release Please.
 """
 
 import argparse
@@ -14,126 +11,76 @@ import re
 import subprocess
 import sys
 
-VERSION = r"([0-9]+)\.([0-9]+)\.([0-9]+)(-dev)?"
+RELEASE = r"[0-9]+\.[0-9]+\.[0-9]+"
 # Group 2 is the value, so that only the value is replaced.
 ENTRY = r'("version"\s*:\s*")([^"]*)'
 
 
-def parse_version(version: str) -> tuple[int, int, int, bool]:
-    """Return a sortable value: a -dev version comes before its release."""
-    match = re.fullmatch(VERSION, version)
-    if not match:
-        raise ValueError(f"Invalid version: {version!r}")
-    major, minor, patch, dev = match.groups()
-    return int(major), int(minor), int(patch), dev is None
-
-
-def read_version(text: str) -> str:
-    """Return the version in the text of a plugin.json."""
-    entries = re.findall(ENTRY, text)
-    if len(entries) != 1:
-        raise ValueError(f'Expected one "version" entry, found {len(entries)}')
-    return entries[0][1]
-
-
 def set_version(text: str, version: str) -> str:
-    """Return the text with the new version and everything else unchanged."""
-    current = read_version(text)
-    if parse_version(version) < parse_version(current):
-        raise ValueError(f"Version {version} is lower than {current}")
+    """Return the text of a plugin.json with the new version and nothing else changed."""
+    if not re.fullmatch(RELEASE + r"(-[0-9A-Za-z.-]+)?", version):
+        raise ValueError(f"Invalid version: {version!r}")
     # json.dumps would reformat the whole file.
-    return re.sub(ENTRY, lambda match: match.group(1) + version, text)
+    text, count = re.subn(ENTRY, lambda match: match.group(1) + version, text)
+    if count != 1:
+        raise ValueError(f'Expected one "version" entry, found {count}')
+    return text
 
 
-def next_version(current: str, draft: str, has_changes: bool, tags: set[str]) -> str | None:
-    """Return the version to offer, or None if there is nothing to offer."""
-    major, minor, patch, is_release = parse_version(current)
-    if not is_release:
-        if not has_changes:
-            return None
-        return max(draft, current.removesuffix("-dev"), key=parse_version)
-    if current in tags:
-        patch += 1
-        while f"{major}.{minor}.{patch}" in tags:
-            patch += 1
-        return f"{major}.{minor}.{patch}-dev"
-    if has_changes and parse_version(draft) > parse_version(current):
-        return draft
-    return None
+def next_prerelease(version: str, tags: set[str]) -> str:
+    """Return version-rc, then version-rc.2, version-rc.3 and so on."""
+    if not re.fullmatch(RELEASE, version):
+        raise ValueError(f"Invalid release version: {version!r}")
+    if version in tags:
+        raise ValueError(f"Version {version} is already released")
+    pattern = re.escape(version) + r"-rc(?:\.([0-9]+))?"
+    matches = [match for tag in tags if (match := re.fullmatch(pattern, tag))]
+    if not matches:
+        return f"{version}-rc"
+    return f"{version}-rc.{max(int(match.group(1) or 1) for match in matches) + 1}"
 
 
-def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True, encoding="utf-8").stdout
+def release_body(notes: str) -> str:
+    """Return the notes without the version heading, which is the title of the release."""
+    heading, _, changes = notes.strip().partition("\n")
+    if not re.match(r"##? \[?[0-9]", heading):
+        raise ValueError(f"Unexpected release notes: {heading!r}")
+    changes = re.sub(r"^###", "##", changes.strip(), flags=re.MULTILINE)
+    body = f"# What's Changed\n\n{changes}\n"
+    link = re.search(r"\((https://[^)]+/compare/[^)]+)\)", heading)
+    if link:
+        body += f"\n**Full Changelog**: {link.group(1)}\n"
+    return body
 
 
-def append_line(variable: str, line: str) -> None:
-    """Append a line to the file that GitHub Actions names in the variable."""
-    path = os.environ.get(variable)
-    if path:
-        with open(path, "a", encoding="utf-8") as file:
-            file.write(line + "\n")
-
-
-def report(message: str) -> None:
-    print(message)
-    append_line("GITHUB_STEP_SUMMARY", message)
-
-
-def update() -> None:
-    draft = os.environ.get("DRAFT_VERSION", "")
-    notes = os.environ.get("RELEASE_NOTES", "")
-    if not notes.strip():
-        raise ValueError("RELEASE_NOTES is empty: Release Drafter gave no answer")
-    has_changes = "* No changes" not in notes.splitlines()
-    if has_changes:
-        # next_version does not look at the draft in every case, but the warning uses it.
-        parse_version(draft)
-
+def set_command() -> None:
     # newline="" keeps the line endings.
     with open("plugin.json", encoding="utf-8", newline="") as file:
-        text = file.read()
-    current = read_version(text)
-    tags = set(git("tag", "--list").splitlines())
-    version = next_version(current, draft, has_changes, tags)
-
-    if version:
-        new_text = set_version(text, version)
-        with open("plugin.json", "w", encoding="utf-8", newline="") as file:
-            file.write(new_text)
-        report(f"Offering version {version} instead of {current}.")
-    else:
-        report(f"No new version to offer, plugin.json stays at {current}.")
-    append_line("GITHUB_OUTPUT", f"version={version or ''}")
-
-    planned = version or current
-    if has_changes and current not in tags and draft != planned:
-        message = (f"The draft release has version {draft}, but develop will have {planned}. "
-                   "Correct the tag of the draft before publishing.")
-        print(f"::warning::{message}")
-        append_line("GITHUB_STEP_SUMMARY", message)
+        text = set_version(file.read(), os.environ.get("VERSION", ""))
+    with open("plugin.json", "w", encoding="utf-8", newline="") as file:
+        file.write(text)
 
 
-def check_tag() -> None:
-    tag = os.environ.get("RELEASE_TAG", "")
-    version = read_version(git("show", f"refs/tags/{tag}:plugin.json"))
-    if tag != version:
-        raise ValueError(f"Tag {tag!r} does not match version {version!r} in plugin.json")
-    report(f"Tag {tag} matches the version in plugin.json.")
+def prerelease_command() -> None:
+    tags = subprocess.run(
+        ["git", "tag", "--list"], check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+    print(next_prerelease(os.environ.get("VERSION", ""), set(tags.splitlines())))
+
+
+def body_command() -> None:
+    print(release_body(os.environ.get("RELEASE_NOTES", "")), end="")
 
 
 def main() -> None:
-    commands = {"update": update, "check-tag": check_tag}
-    parser = argparse.ArgumentParser(description="Change or check the plugin version.")
+    commands = {"set": set_command, "prerelease": prerelease_command, "body": body_command}
+    parser = argparse.ArgumentParser(description="Helpers for the release workflows.")
     parser.add_argument("command", choices=commands)
     command = commands[parser.parse_args().command]
     try:
         command()
     except ValueError as error:
-        print(f"::error::{error}")
-        sys.exit(1)
-    except subprocess.CalledProcessError as error:
-        print(f"::error::git failed: {error.stderr.strip()!r}")
+        # Not stdout: the workflows save it.
+        print(f"::error::{error}", file=sys.stderr)
         sys.exit(1)
 
 

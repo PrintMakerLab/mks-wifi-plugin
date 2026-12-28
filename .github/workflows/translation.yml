@@ -7,9 +7,6 @@ on:
       # Branches created by this workflow. Pushes made with the bot token trigger
       # workflows, so without this it would run again on its own branches.
       - '**-translation'
-      # The version pull request. Its branch gets overwritten, so the bot must not open a
-      # translation pull request into it.
-      - 'patch-version-next'
       
 jobs:
    update_translation:

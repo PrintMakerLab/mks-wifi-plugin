@@ -23,8 +23,7 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 - `qml/MonitorItem.qml`: monitor page
 - `MKSPreview.py`, `encoders/`: preview images added to the G-code
 - `Constants.py`: metadata keys. Users have them saved, so do not rename them
-- `.github/scripts/plugin_version.py`: decides and sets the next version in `plugin.json`. Used by
-  `release-version.yml`
+- `.github/scripts/plugin_version.py`: helpers for the release workflows
 
 ## Printer behaviour
 
@@ -85,8 +84,8 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   changes.
 - `tests/test_machine_config_qml.py`: the QML calls only methods that exist, and accepts only
   valid intervals.
-- `tests/test_plugin_version.py`: tests the version rules and runs the script in a temporary git
-  repository.
+- `tests/test_plugin_version.py`: tests the helpers for the release workflows and the settings of
+  Release Please.
 - Do not add `tests/__init__.py`: pytest would then import the plugin, which only works in Cura.
 - Passing tests do not prove that it works in Cura or on a printer. Say what was not tested, and
   list the manual checks in the pull request.
@@ -99,27 +98,31 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
 
 ## Releases
 
-- Do not change `version` in `plugin.json` on `develop` by hand. After every push to `develop` and
-  every release (not a pre-release), `release-version.yml` updates the draft release and the pull
-  request from branch `patch-version-next`. Do not commit to that branch: the bot overwrites it.
-- Steps to release, for example, `1.5.0`:
-  1. Merge the pull request with version `1.5.0`.
-  2. Create `release-1.5.0` from `develop` and publish the draft release from it. First check that
-     its tag is the same as `version` in `plugin.json`. Correct the tag if it is not.
-  3. Merge the pull request with `1.5.1-dev`.
-- The tag builds the package, and the package takes its version from `plugin.json`. So the tag must
-  be the same as the version. A check after the release reports a difference, but the package is
-  already built then.
-- A pre-release needs its own tag, for example `1.5.0-rc`.
-- For a fix of an old version, set `version` by hand on its release branch. The workflow only
-  changes `develop`.
-- The version of the draft comes from the pull request labels, see `.github/release-drafter.yml`.
+- Do not change `version` in `plugin.json`, `CHANGELOG.md` or `.github/release-please-manifest.json`
+  by hand. After every push to `develop`, `release.yml` runs Release Please. It keeps one pull
+  request, `chore: release develop`, with the next version in all three files. Do not commit to its
+  branch: the bot overwrites it.
+- To release, merge that pull request. The bot then creates the tag and the release, and the tag
+  builds the package. Tags have no `v`, for example `1.5.0`.
+- The pull request titles decide the version: `feat` raises the minor version, `!` after the type
+  (`feat!: ...`) the major version, everything else the patch version. Labels do not change the
+  version, but every pull request still needs one. For `!`, set `pull request: breaking` by hand.
+- For another version, add `Release-As: 1.6.0` in the merge dialog, in the last paragraph of the
+  commit message, next to the last `Signed-off-by`. In other places it is ignored without a warning.
+- To make a pre-release, run the workflow "Release" by hand and choose the branch. It creates
+  `1.5.0-rc`, then `1.5.0-rc.2`, and builds the package. It needs the open release pull request,
+  because the version comes from there. GitHub can refuse a branch that changes workflows. If only
+  the package failed, use "Re-run failed jobs": a complete new run creates another version.
+- `develop` has no `-dev` version: `plugin.json` keeps the last released version.
+- For a fix of an old version, set `version` by hand on a branch from its tag, and publish a release
+  with the same tag. The workflow only changes `develop`.
 
 ## Git and pull requests
 
 - Branch from `develop`: `issue-<number>` for a ticket.
-- Commit and pull request titles: `<type>: <summary>`, lower case, no dot at the end. Types: build,
-  ci, docs, feat, fix, refactor, test, style, revert, translation.
+- Commit and pull request titles: `<type>: <summary>`, lower case, no dot at the end. Types: feat,
+  fix, perf, revert, docs, chore, refactor, test, build, ci, translation. The pull request title
+  becomes the commit on `develop`, and Release Please reads its type.
 - Sign off every commit: `git commit -s`. Do not add AI tools as co-authors.
 - Write `closes #<number>` in the pull request and fill in the template.
 - Workflows that run pull request code must use `pull_request`, never `pull_request_target`, which
