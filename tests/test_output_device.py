@@ -1186,3 +1186,68 @@ def test_waiting_time_of_a_new_print_starts_again(env, start_print):
     env.device.printSDFiles("", "", "b.gcode")
     tick(env, 20)
     assert env.commands() == ["M23 b.gcode", "M24"]
+
+
+# -- the status is checked after the dialogs ------------------------------------
+
+@pytest.fixture(params=["file dialog", "rename dialog", "rename dialog of print over"])
+def upload_after_long_dialog(request, old_status):
+    """The state is fresh at the click, but a dialog is open for a minute"""
+    env = old_status
+    env.device.read_line("M997 IDLE")
+
+    def wait(reply):
+        env.now += 60
+        return reply
+
+    if request.param == "file dialog":
+        path = env.tmp_path / "part.gcode"
+        path.write_bytes(b"G28\n")
+        env.module.QFileDialog.getOpenFileName.side_effect = (
+            lambda *args: wait((path.as_posix(), "")))
+        return env.device.selectFileToUplload
+    env.device.sdFiles = ["a.gcode"]
+    env.device.show_dialog = lambda *args: wait("part.gcode")
+    if request.param == "rename dialog":
+        return lambda: env.upload_file("a")
+    return lambda: env.print_job("a")
+
+
+@pytest.mark.parametrize("state, names", [
+    ("M997 IDLE", ["part.gcode"]), ("M997 PRINTING", [])])
+def test_status_is_checked_after_a_long_dialog(old_status, upload_after_long_dialog, state, names):
+    env = old_status
+    upload_after_long_dialog()
+    assert env.uploads == []
+    assert env.sent("M997") == 1
+    env.device.read_line(state)
+    run_event_loop(env)
+    assert env.names() == names
+    if not names:
+        assert env.messages()[-1] == "File cannot be transferred during printing."
+
+
+def test_cancelled_file_dialog_does_not_ask_for_the_status(old_status):
+    env = old_status
+    env.module.QFileDialog.getOpenFileName.return_value = ("", "")
+    env.device.selectFileToUplload()
+    assert env.sent("M997") == 0
+    assert env.device._waiting_upload is None
+
+
+def test_status_is_not_requested_again_after_a_short_dialog(old_status):
+    env = old_status
+    env.device.sdFiles = ["a.gcode"]
+    env.dialog_replies = ["b.gcode"]
+    env.print_job("a")
+    status_timeout(env)  # no answer
+    assert env.sent("M997") == 1
+    assert env.names() == ["b.gcode"]
+
+
+def test_file_dialog_does_not_open_while_an_upload_waits(old_status):
+    env = old_status
+    env.print_job("a")
+    env.module.QFileDialog.getOpenFileName.reset_mock()
+    env.device.selectFileToUplload()
+    env.module.QFileDialog.getOpenFileName.assert_not_called()

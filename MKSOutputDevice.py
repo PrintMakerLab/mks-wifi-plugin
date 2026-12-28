@@ -526,12 +526,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     @pyqtSlot()
     def selectFileToUplload(self):
-        if self._is_upload_running():
-            self.show_error_message(self._translations.get("error_2"))
-        elif not self._wait_for_status(self._select_file_to_upload):
-            self._select_file_to_upload()
-
-    def _select_file_to_upload(self) -> None:
+        if self._waiting_upload is not None:
+            return  # a second click
         active_machine = Application.getInstance().getGlobalContainerStack()
         active_machine.setMetaDataEntry(Constants.SAVE_PATH, "")
         if self._is_upload_running():
@@ -544,13 +540,15 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
                 filename = self.check_valid_filepath(filename)
                 if not filename:
                     return  # rename dialog was cancelled
-                if self.isBusy():
-                    self.isBusy_error_message()
-                    return
-                if self._is_upload_running():
-                    self.show_error_message(self._translations.get("error_2"))
-                else:
-                    self.uploadfunc(filename)
+                # The dialogs may have been open for a long time
+                if not self._wait_for_status(lambda: self._upload_selected_file(filename)):
+                    self._upload_selected_file(filename)
+
+    def _upload_selected_file(self, filename: str) -> None:
+        if self.isBusy():
+            self.isBusy_error_message()
+        else:
+            self.uploadfunc(filename)
 
     def show_dialog(self, filename, label, title):
         dialog = MKSDialog.MKSDialog()
@@ -991,13 +989,22 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             job_name = "cura_file"
         filename = "%s.gcode" % job_name
 
+        dialog_opened_at = time.monotonic()
         filename = self.check_valid_filename(filename)
+        gcode_lines = self._gcode
 
-        if self.isBusy():
-            self.isBusy_error_message()
-            return
-        if filename != "":
-            self._startPrint(filename)
+        def upload() -> None:
+            if self.isBusy():
+                self.isBusy_error_message()
+                return
+            if filename != "":
+                self._gcode = gcode_lines
+                self._startPrint(filename)
+
+        # The status was checked before the dialog, so only ask again when it was open for long
+        dialog_was_long = time.monotonic() - dialog_opened_at > MAX_STATUS_AGE
+        if filename == "" or not dialog_was_long or not self._wait_for_status(upload):
+            upload()
 
     def _messageBoxCallback(self, button):
         if button == QMessageBox.StandardButton.Yes:
