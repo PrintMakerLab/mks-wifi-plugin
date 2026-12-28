@@ -1,10 +1,9 @@
 # Copyright (c) 2022
 # MKS Plugin is released under the terms of the AGPLv3 or higher.
 
-# To run unit tests:
-# 1. install pytest: https://docs.pytest.org/en/latest/getting-started.html
-# 2. copy Uranium (https://github.com/Ultimaker/Uranium/tree/master/UM) to python libs folder (ex.: C:\Program Files\Python310\Lib)
-# 3. - run tests from command line: python -m pytest
+# To run unit tests (Cura is not needed):
+# 1. install pytest: python -m pip install pytest
+# 2. - run tests from command line in the plugin folder: python -m pytest
 #    - run tests from Visual Studio Code: https://code.visualstudio.com/docs/python/testing
 
 import utils
@@ -304,6 +303,9 @@ def test_generate_new_filename_hardname():
             'aBc$.de.10.ext',
             'aBc$.de.11.ext']
     )
+
+def test_generate_new_filename_ignores_case():
+    assert utils.generate_new_filename(['ABC.gcode', 'abc1.GCODE'], 'abc.gcode', 30) == 'abc2.gcode'
 
 def simulate_printing_and_validate_result(repeat_count, filename, max_filename, existing_sd_files, expected_sd_files):
     for _ in range(repeat_count):

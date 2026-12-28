@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MKS WiFi Plugin\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 06:53+0000\n"
+"POT-Creation-Date: 2026-12-28 09:11+0000\n"
 "PO-Revision-Date: 2021-02-07 17:48+0300\n"
 "Last-Translator: Elkin Vasily <elkin.vasily@gmail.com>\n"
 "Language-Team: Chinese (simplified) <i18n-zh@googlegroups.com>\n"
@@ -21,18 +21,172 @@ msgstr ""
 "X-Source-Language: en\n"
 "X-Generator: Poedit 2.4.2\n"
 
-#: MachineConfig.py:24
-#, fuzzy
-msgctxt "@action"
-msgid "MKS WiFi Plugin"
-msgstr "MKS WiFi连接"
+#: MKSOutputDevice.py:185 qml/MachineConfig.qml:821
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "取消"
 
-#: MachineConfig.py:365 qml/MonitorItem.qml:352 qml/MonitorItem.qml:369
-#: qml/MachineConfig.qml:370 qml/MachineConfig.qml:419
-#: qml/MachineConfig.qml:462
+#: MKSOutputDevice.py:186
+msgctxt "@action:button"
+msgid "Print over TFT"
+msgstr "通过Robin/TFT打印"
+
+#: MKSOutputDevice.py:187
+msgctxt "@properties:tooltip"
+msgid "Print over TFT"
+msgstr "通过Robin/TFT打印"
+
+#: MKSOutputDevice.py:188
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <message>!"
+msgid "Connected to TFT on <message>{0}</message>"
+msgstr "已连接到Robin/TFT<message>{0}</message>"
+
+#: MKSOutputDevice.py:189
+#, python-brace-format
+msgctxt "@action:button Don't translate the XML tags <message>!"
+msgid "Print over <message>{0}</message>"
+msgstr "通过<message>{0}</message>打印"
+
+#: MKSOutputDevice.py:190
+#, python-brace-format
+msgctxt "@properties:tooltip Don't translate the XML tags <message>!"
+msgid "Print over <message>{0}</message>"
+msgstr "通过<message>{0}</message>打印"
+
+#: MKSOutputDevice.py:191
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <filename>!"
+msgid "<filename>{0}</filename> already exists."
+msgstr "文件<filename>{0}</filename>已经存在。"
+
+#: MKSOutputDevice.py:192
+#, python-brace-format
+msgctxt "@info:status Don't translate the XML tags <filename>!"
+msgid "<filename>{0}</filename> already exists, please rename it."
+msgstr "文件<message>{0}</message>已经存在，请重新命名。"
+
+#: MKSOutputDevice.py:193
+msgctxt "@info:status"
+msgid "File name can not include chinese."
+msgstr "文件名不能含有中文。"
+
+#: MKSOutputDevice.py:194
+msgctxt "@info:status"
+msgid "File name can not include chinese, please rename it."
+msgstr "文件名不能含有中文，请重命名。"
+
+#: MKSOutputDevice.py:195
+msgctxt "@info:status"
+msgid "File name is too long to upload."
+msgstr "文件名太长了，不能上传。"
+
+#: MKSOutputDevice.py:196
+msgctxt "@info:status"
+msgid "File name is too long to upload, please rename it."
+msgstr "文件名太长了，不能上传，请重命名。"
+
+#: MKSOutputDevice.py:197
+msgctxt "@info:status"
+msgid "Sending file to printer"
+msgstr "发送文件到打印机"
+
+#: MKSOutputDevice.py:198
+msgctxt "@info:status"
+msgid "Uploading print job to printer"
+msgstr "传送打印文件到打印机"
+
+#: MKSOutputDevice.py:199
+msgctxt "@info:title"
+msgid "Sending Print Job"
+msgstr "发送打印机文件"
+
+#: MKSOutputDevice.py:200
 msgctxt "@label"
-msgid "Custom"
-msgstr "自定义"
+msgid "Print job"
+msgstr "打印文件"
+
+#: MKSOutputDevice.py:201
+msgctxt "@info:status"
+msgid "File cannot be transferred during printing."
+msgstr "打印机正在打印，不能传送文件。"
+
+#: MKSOutputDevice.py:202
+#, fuzzy
+msgctxt "@info:status"
+msgid "Send file to printer failed. Check printer SD card."
+msgstr "发送文件到打印机失败。"
+
+#: MKSOutputDevice.py:203
+msgctxt "@info:status"
+msgid "Now is printing. Send file to printer failed."
+msgstr "正在打印中，发送文件失败。"
+
+#: MKSOutputDevice.py:204
+msgctxt "@info:status"
+msgid "Print job was successfully sent to the printer."
+msgstr "打印文件已被成功发送到打印机。"
+
+#: MKSOutputDevice.py:205
+msgctxt "@info:status"
+msgid ""
+"The printer did not confirm the upload. Please check the file list on the "
+"printer."
+msgstr "打印机未确认上传。请检查打印机上的文件列表。"
+
+#: MKSOutputDevice.py:206
+msgctxt "@info:status"
+msgid "Upload was cancelled, the connection to the printer was closed."
+msgstr "上传已取消，与打印机的连接已断开。"
+
+#: MKSOutputDevice.py:207
+msgctxt "@info:status"
+msgid ""
+"The file was sent, but the print could not be started: no connection to the "
+"printer."
+msgstr "文件已发送，但无法开始打印：未连接到打印机。"
+
+#: MKSOutputDevice.py:208
+msgctxt "@info:status"
+msgid ""
+"The waiting print command was cancelled, because a new upload was started."
+msgstr "由于开始了新的上传，等待中的打印命令已取消。"
+
+#: MKSOutputDevice.py:209
+msgctxt "@warning:status"
+msgid "Please prepare G-code before exporting."
+msgstr "请在导出前准备好Gcode文件。"
+
+#: MKSOutputDevice.py:210
+msgctxt "@info:status"
+msgid "TFT Connect succeed"
+msgstr "Robin/TFT连接成功"
+
+#: MKSOutputDevice.py:211
+#, fuzzy
+msgctxt "@info:status"
+msgid "Error: Command can not send"
+msgstr "错误：命令发送失败"
+
+#: MKSOutputDevice.py:212
+msgctxt "@info:status"
+msgid "Error: Another file is uploading, please try later."
+msgstr "错误：另外一个文件正在传送，请稍后再试。"
+
+#: MKSOutputDevice.py:213
+msgctxt "@info:title"
+msgid "Choose file"
+msgstr ""
+
+#: MKSOutputDevice.py:214
+msgctxt "@label"
+msgid "G-code"
+msgstr ""
+
+#: MKSOutputDevice.py:215
+msgctxt "@label"
+msgid "All"
+msgstr ""
 
 #: MKSDialog.py:41
 msgctxt "@action:button"
@@ -43,6 +197,18 @@ msgstr "是的"
 msgctxt "@action:button"
 msgid "No"
 msgstr "不是"
+
+#: MachineConfig.py:24
+#, fuzzy
+msgctxt "@action"
+msgid "MKS WiFi Plugin"
+msgstr "MKS WiFi连接"
+
+#: MachineConfig.py:365 qml/MachineConfig.qml:370 qml/MachineConfig.qml:419
+#: qml/MachineConfig.qml:462 qml/MonitorItem.qml:352 qml/MonitorItem.qml:369
+msgctxt "@label"
+msgid "Custom"
+msgstr "自定义"
 
 #: MKSOutputDevicePlugin.py:71
 #, python-brace-format
@@ -56,154 +222,149 @@ msgctxt "@info:status Don't translate the XML tags <message>!"
 msgid "<message>{0}</message> printer disconnected!"
 msgstr "<message>{0}</message> 打印机连接成功！"
 
-#: MKSOutputDevice.py:178 qml/MachineConfig.qml:821
+#: qml/MKSConnectBtn.qml:63
 msgctxt "@action:button"
-msgid "Cancel"
-msgstr "取消"
+msgid "Request Access"
+msgstr "访问请求"
 
-#: MKSOutputDevice.py:179
+#: qml/MKSConnectBtn.qml:65
+msgctxt "@info:tooltip"
+msgid "Send access request to the printer"
+msgstr "发送访问请求到打印机"
+
+#: qml/MKSConnectBtn.qml:73 qml/MachineConfig.qml:245
 msgctxt "@action:button"
-msgid "Print over TFT"
-msgstr "通过Robin/TFT打印"
+msgid "Connect"
+msgstr "连接"
 
-#: MKSOutputDevice.py:180
-msgctxt "@properties:tooltip"
-msgid "Print over TFT"
-msgstr "通过Robin/TFT打印"
+#: qml/MKSConnectBtn.qml:75
+msgctxt "@info:tooltip"
+msgid "Connect to a printer"
+msgstr "连接到打印机"
 
-#: MKSOutputDevice.py:181
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <message>!"
-msgid "Connected to TFT on <message>{0}</message>"
-msgstr "已连接到Robin/TFT<message>{0}</message>"
+#: qml/MKSConnectBtn.qml:85
+msgctxt "@action:button"
+msgid "Close"
+msgstr "关闭"
 
-#: MKSOutputDevice.py:182
-#, python-brace-format
-msgctxt "@action:button Don't translate the XML tags <message>!"
-msgid "Print over <message>{0}</message>"
-msgstr "通过<message>{0}</message>打印"
+#: qml/MachineConfig.qml:52
+#, fuzzy
+msgctxt "@title:tab"
+msgid "Network settings"
+msgstr "图像设置"
 
-#: MKSOutputDevice.py:183
-#, python-brace-format
-msgctxt "@properties:tooltip Don't translate the XML tags <message>!"
-msgid "Print over <message>{0}</message>"
-msgstr "通过<message>{0}</message>打印"
+#: qml/MachineConfig.qml:53
+#, fuzzy
+msgctxt "@title:tab"
+msgid "Preview settings"
+msgstr "图像设置"
 
-#: MKSOutputDevice.py:184
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <filename>!"
-msgid "<filename>{0}</filename> already exists."
-msgstr "文件<filename>{0}</filename>已经存在。"
+#: qml/MachineConfig.qml:54
+#, fuzzy
+msgctxt "@title:tab"
+msgid "Advanced settings"
+msgstr "图像设置"
 
-#: MKSOutputDevice.py:185
-#, python-brace-format
-msgctxt "@info:status Don't translate the XML tags <filename>!"
-msgid "<filename>{0}</filename> already exists, please rename it."
-msgstr "文件<message>{0}</message>已经存在，请重新命名。"
-
-#: MKSOutputDevice.py:186
-msgctxt "@info:status"
-msgid "File name can not include chinese."
-msgstr "文件名不能含有中文。"
-
-#: MKSOutputDevice.py:187
-msgctxt "@info:status"
-msgid "File name can not include chinese, please rename it."
-msgstr "文件名不能含有中文，请重命名。"
-
-#: MKSOutputDevice.py:188
-msgctxt "@info:status"
-msgid "File name is too long to upload."
-msgstr "文件名太长了，不能上传。"
-
-#: MKSOutputDevice.py:189
-msgctxt "@info:status"
-msgid "File name is too long to upload, please rename it."
-msgstr "文件名太长了，不能上传，请重命名。"
-
-#: MKSOutputDevice.py:190
-msgctxt "@info:status"
-msgid "Sending file to printer"
-msgstr "发送文件到打印机"
-
-#: MKSOutputDevice.py:191
-msgctxt "@info:status"
-msgid "Uploading print job to printer"
-msgstr "传送打印文件到打印机"
-
-#: MKSOutputDevice.py:192
-msgctxt "@info:title"
-msgid "Sending Print Job"
-msgstr "发送打印机文件"
-
-#: MKSOutputDevice.py:193
+#: qml/MachineConfig.qml:114
 msgctxt "@label"
-msgid "Print job"
+msgid "WiFi support"
+msgstr ""
+
+#: qml/MachineConfig.qml:141
+msgctxt "@action:button"
+msgid "Add"
+msgstr "增加"
+
+#: qml/MachineConfig.qml:152
+msgctxt "@action:button"
+msgid "Edit"
+msgstr "编辑"
+
+#: qml/MachineConfig.qml:163
+msgctxt "@action:button"
+msgid "Remove"
+msgstr "移除"
+
+#: qml/MachineConfig.qml:271
+msgctxt "@action:button"
+msgid "Disconnect"
+msgstr "断开连接"
+
+#: qml/MachineConfig.qml:318
+msgctxt "@label"
+msgid "Screenshot support"
+msgstr "屏幕截图支持"
+
+#: qml/MachineConfig.qml:353
+#, fuzzy
+msgctxt "@label"
+msgid "Printer model"
 msgstr "打印文件"
 
-#: MKSOutputDevice.py:194
-msgctxt "@info:status"
-msgid "File cannot be transferred during printing."
-msgstr "打印机正在打印，不能传送文件。"
-
-#: MKSOutputDevice.py:195
-#, fuzzy
-msgctxt "@info:status"
-msgid "Send file to printer failed. Check printer SD card."
-msgstr "发送文件到打印机失败。"
-
-#: MKSOutputDevice.py:196
-msgctxt "@info:status"
-msgid "Now is printing. Send file to printer failed."
-msgstr "正在打印中，发送文件失败。"
-
-#: MKSOutputDevice.py:197
-msgctxt "@info:status"
-msgid "Print job was successfully sent to the printer."
-msgstr "打印文件已被成功发送到打印机。"
-
-#: MKSOutputDevice.py:198
-msgctxt "@info:status"
-msgid ""
-"File was sent completely, but the printer did not confirm the upload. Please "
-"check the file list on the printer."
-msgstr ""
-
-#: MKSOutputDevice.py:199
-msgctxt "@warning:status"
-msgid "Please prepare G-code before exporting."
-msgstr "请在导出前准备好Gcode文件。"
-
-#: MKSOutputDevice.py:200
-msgctxt "@info:status"
-msgid "TFT Connect succeed"
-msgstr "Robin/TFT连接成功"
-
-#: MKSOutputDevice.py:201
-#, fuzzy
-msgctxt "@info:status"
-msgid "Error: Command can not send"
-msgstr "错误：命令发送失败"
-
-#: MKSOutputDevice.py:202
-msgctxt "@info:status"
-msgid "Error: Another file is uploading, please try later."
-msgstr "错误：另外一个文件正在传送，请稍后再试。"
-
-#: MKSOutputDevice.py:203
-msgctxt "@info:title"
-msgid "Choose file"
-msgstr ""
-
-#: MKSOutputDevice.py:204
+#: qml/MachineConfig.qml:397
 msgctxt "@label"
-msgid "G-code"
+msgid "Simage"
+msgstr "Simage"
+
+#: qml/MachineConfig.qml:440
+msgctxt "@label"
+msgid "Gimage"
+msgstr "Gimage"
+
+#: qml/MachineConfig.qml:501
+msgctxt "@label"
+msgid "Maximum file name length (0..255, 30 by default)"
 msgstr ""
 
-#: MKSOutputDevice.py:205
+#: qml/MachineConfig.qml:536
 msgctxt "@label"
-msgid "All"
+msgid "Auto file renaming (if name is too long or already exists)"
 msgstr ""
+
+#: qml/MachineConfig.qml:564
+msgctxt "@label"
+msgid "Start printing after file upload"
+msgstr ""
+
+#: qml/MachineConfig.qml:592
+msgctxt "@label"
+msgid "Switch to Monitor Tab after file upload"
+msgstr ""
+
+#: qml/MachineConfig.qml:620
+msgctxt "@label"
+msgid "Camera view (experimental feature)"
+msgstr ""
+
+#: qml/MachineConfig.qml:646
+msgctxt "@label"
+msgid "Camera URL (MJPG-streamer stream URL)"
+msgstr ""
+
+#: qml/MachineConfig.qml:680
+msgctxt "@label"
+msgid "Camera video zoom (1.0 by default)"
+msgstr ""
+
+#: qml/MachineConfig.qml:721
+msgctxt "@label"
+msgid "MKS WiFi Plugin is active for this printer"
+msgstr ""
+
+#: qml/MachineConfig.qml:759
+msgctxt "@title:window"
+msgid "Adding a new printer"
+msgstr "增加新的打印机"
+
+#: qml/MachineConfig.qml:801
+msgctxt "@alabel"
+msgid "Enter the IP address or hostname of your printer on the network."
+msgstr "输入打印机的IP地址或者主机名字。"
+
+#: qml/MachineConfig.qml:829
+msgctxt "@action:button"
+msgid "OK"
+msgstr "OK"
 
 #: qml/MonitorItem.qml:176
 msgctxt "@label"
@@ -335,150 +496,6 @@ msgstr "解锁电机"
 msgctxt "@tooltip"
 msgid "Unlock 3D printer motors."
 msgstr "解锁3D打印机电机。"
-
-#: qml/MachineConfig.qml:52
-#, fuzzy
-msgctxt "@title:tab"
-msgid "Network settings"
-msgstr "图像设置"
-
-#: qml/MachineConfig.qml:53
-#, fuzzy
-msgctxt "@title:tab"
-msgid "Preview settings"
-msgstr "图像设置"
-
-#: qml/MachineConfig.qml:54
-#, fuzzy
-msgctxt "@title:tab"
-msgid "Advanced settings"
-msgstr "图像设置"
-
-#: qml/MachineConfig.qml:114
-msgctxt "@label"
-msgid "WiFi support"
-msgstr ""
-
-#: qml/MachineConfig.qml:141
-msgctxt "@action:button"
-msgid "Add"
-msgstr "增加"
-
-#: qml/MachineConfig.qml:152
-msgctxt "@action:button"
-msgid "Edit"
-msgstr "编辑"
-
-#: qml/MachineConfig.qml:163
-msgctxt "@action:button"
-msgid "Remove"
-msgstr "移除"
-
-#: qml/MachineConfig.qml:245 qml/MKSConnectBtn.qml:73
-msgctxt "@action:button"
-msgid "Connect"
-msgstr "连接"
-
-#: qml/MachineConfig.qml:271
-msgctxt "@action:button"
-msgid "Disconnect"
-msgstr "断开连接"
-
-#: qml/MachineConfig.qml:318
-msgctxt "@label"
-msgid "Screenshot support"
-msgstr "屏幕截图支持"
-
-#: qml/MachineConfig.qml:353
-#, fuzzy
-msgctxt "@label"
-msgid "Printer model"
-msgstr "打印文件"
-
-#: qml/MachineConfig.qml:397
-msgctxt "@label"
-msgid "Simage"
-msgstr "Simage"
-
-#: qml/MachineConfig.qml:440
-msgctxt "@label"
-msgid "Gimage"
-msgstr "Gimage"
-
-#: qml/MachineConfig.qml:501
-msgctxt "@label"
-msgid "Maximum file name length (0..255, 30 by default)"
-msgstr ""
-
-#: qml/MachineConfig.qml:536
-msgctxt "@label"
-msgid "Auto file renaming (if name is too long or already exists)"
-msgstr ""
-
-#: qml/MachineConfig.qml:564
-msgctxt "@label"
-msgid "Start printing after file upload"
-msgstr ""
-
-#: qml/MachineConfig.qml:592
-msgctxt "@label"
-msgid "Switch to Monitor Tab after file upload"
-msgstr ""
-
-#: qml/MachineConfig.qml:620
-msgctxt "@label"
-msgid "Camera view (experimental feature)"
-msgstr ""
-
-#: qml/MachineConfig.qml:646
-msgctxt "@label"
-msgid "Camera URL (MJPG-streamer stream URL)"
-msgstr ""
-
-#: qml/MachineConfig.qml:680
-msgctxt "@label"
-msgid "Camera video zoom (1.0 by default)"
-msgstr ""
-
-#: qml/MachineConfig.qml:721
-msgctxt "@label"
-msgid "MKS WiFi Plugin is active for this printer"
-msgstr ""
-
-#: qml/MachineConfig.qml:759
-msgctxt "@title:window"
-msgid "Adding a new printer"
-msgstr "增加新的打印机"
-
-#: qml/MachineConfig.qml:801
-msgctxt "@alabel"
-msgid "Enter the IP address or hostname of your printer on the network."
-msgstr "输入打印机的IP地址或者主机名字。"
-
-#: qml/MachineConfig.qml:829
-msgctxt "@action:button"
-msgid "OK"
-msgstr "OK"
-
-#: qml/MKSConnectBtn.qml:63
-msgctxt "@action:button"
-msgid "Request Access"
-msgstr "访问请求"
-
-#: qml/MKSConnectBtn.qml:65
-msgctxt "@info:tooltip"
-msgid "Send access request to the printer"
-msgstr "发送访问请求到打印机"
-
-#: qml/MKSConnectBtn.qml:75
-msgctxt "@info:tooltip"
-msgid "Connect to a printer"
-msgstr "连接到打印机"
-
-#: qml/MKSConnectBtn.qml:85
-msgctxt "@action:button"
-msgid "Close"
-msgstr "关闭"
 
 #~ msgctxt "@action:button"
 #~ msgid "Save as TFT file"

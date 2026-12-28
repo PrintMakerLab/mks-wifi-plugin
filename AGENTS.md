@@ -1,0 +1,91 @@
+# MKS WiFi plugin: guide for AI agents
+
+Cura plugin (Python, PyQt6, QML) that uploads G-code to printers with an MKS WiFi module and
+monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no build step.
+
+## Commands
+
+- Run all tests: `python -m pytest` (needs only `pip install pytest`, not Cura)
+- Run one test: `python -m pytest tests/test_uploader.py -k cancel`
+- Check a translation: `msgfmt --check-format i18n/ru_RU/mksplugin.po -o /dev/null`
+
+"Unit tests" and "DCO" are required checks on `develop`.
+
+## Where things are
+
+- `__init__.py`: registers the `output_device` and `machine_action` plugin types
+- `MKSOutputDevicePlugin.py`: creates and removes the device when the active printer changes
+- `MKSOutputDevice.py`: connection, printer commands, file names, upload state, messages
+- `MKSUploader.py`: HTTP upload in a worker thread. Must not import Cura, Uranium or Qt
+- `MachineConfig.py`, `qml/MachineConfig.qml`: printer settings, stored in the printer metadata
+- `qml/MonitorItem.qml`: monitor page
+- `MKSPreview.py`, `encoders/`: preview images added to the G-code
+- `Constants.py`: metadata keys. Users have them saved, so do not rename them
+
+## Printer behaviour
+
+- Port 80 (HTTP): upload. The module confirms with `{"err":0}` when it has all data, which can be
+  before the file is completely written to the SD card.
+- Port 8080 (TCP): commands and status. A 2-second timer sends the queued commands. The timer is
+  stopped during an upload, and every way out of an upload must start it again.
+- `M20` lists files, `M23` selects a file, `M24` starts printing, `M997` returns the state.
+- Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
+
+## Rules that protect the user's files and prints
+
+- Check a file name only after `MKSUploader.sanitize_filename()`, and ignore upper/lower case.
+- Start a print automatically only after a confirmed upload, and only that file.
+- Refuse a second upload before changing any state (`_is_upload_running()`).
+- Stop uploads with `_abort_upload()`. It also makes late answers of the old upload harmless.
+- An empty name from the rename dialog means "cancelled": send nothing.
+
+## Cura and Python
+
+- Use PyQt6 only, with full enum names: `QMessageBox.StandardButton.Yes`.
+- Never touch Qt or Cura objects from a worker thread. Go back with `Application.callLater()`.
+- Never block the main thread with network calls or `sleep()`.
+- `processEvents()` and dialogs let other events run. Check the state again afterwards.
+- Use only the standard library. Cura has its own Python, and users cannot install packages.
+- Cura 5.0 and newer must keep working. Before using an API, check that it exists in the oldest
+  version in `supported_sdk_versions`. Add a version to that list only after testing it.
+- Log with `UM.Logger`, never with `print()`.
+- Renaming a `pyqtProperty`, `pyqtSlot` or `pyqtSignal`? Search the `.qml` files too: nothing
+  reports a mismatch before runtime.
+- Style: PEP 8 with lines up to 100 characters, type hints for new code. Match the names around
+  your change and do not reformat old code. Comments explain why, not what.
+- QML: versioned imports as in the existing files, colors from `UM.Theme`.
+
+## Tests
+
+- For a bug, first write a test that fails for the right reason, then fix it.
+- `tests/test_output_device.py` runs the real device class with a simulated Cura. Use its `env`
+  and `send` fixtures: `send` covers both "Print over" and "Upload file".
+- `tests/test_uploader.py` uses a real local server. Wait for events, not for fixed times.
+- Do not add `tests/__init__.py`: pytest would then import the plugin, which only works in Cura.
+- Passing tests do not prove that it works in Cura or on a printer. Say what was not tested, and
+  list the manual checks in the pull request.
+
+## Texts and translations
+
+- Every text for the user goes through `catalog.i18nc("@info:status", "...")`.
+- After a push, a bot opens a pull request that updates `i18n/`. Do not update `.pot` by hand.
+- Never edit `.mo` files by hand. They are compiled from the `.po` files.
+
+## Git and pull requests
+
+- Branch from `develop`: `issue-<number>` for a ticket.
+- Commit and pull request titles: `<type>: <summary>`, lower case, no dot at the end. Types: build,
+  ci, docs, feat, fix, refactor, test, style, revert, translation.
+- Sign off every commit: `git commit -s`. Do not add AI tools as co-authors.
+- Write `closes #<number>` in the pull request and fill in the template.
+- Workflows that run pull request code must use `pull_request`, never `pull_request_target`, which
+  has access to secrets.
+- Do not commit, push or post on GitHub unless the user asked for it.
+
+## More information
+
+- Contributing: https://github.com/PrintMakerLab/.github/blob/main/CONTRIBUTING.md
+- Changes per Cura version: https://github.com/Ultimaker/Cura/wiki/SDK-Versions
+- Marketplace rules: https://github.com/Ultimaker/Cura/wiki/Creating-Packages-Plugins-For-The-Marketplace
+- QML: https://github.com/Ultimaker/Cura/wiki/QML-Best-Practices
+- Cura log: Help > Show Configuration Folder > `cura.log`

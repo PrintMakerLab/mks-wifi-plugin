@@ -10,13 +10,17 @@ def generate_new_filename(existing_files, current_filename, max_len):
 
     i = 1
     new_filename = truncate(filename, max_len - len(file_extension)) + file_extension
-    while new_filename in existing_files:
+    while file_exists(existing_files, new_filename):
         suffics = str(i) + file_extension
         new_filename = truncate(filename, max_len - len(suffics)) + suffics
         i += 1
 
     Logger.log("d", "Successfully generated new file name: %s." % new_filename)
     return new_filename
+
+def file_exists(existing_files, filename):
+    # SD cards do not distinguish between upper and lower case
+    return filename.lower() in (existing.lower() for existing in existing_files)
 
 def split_extension(filename):
     last_dot_index = filename.rfind(".")
