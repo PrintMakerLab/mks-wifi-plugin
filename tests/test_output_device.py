@@ -1391,3 +1391,28 @@ def test_manual_print_start_waits_until_the_printer_is_idle(env):
     env.device.read_line("M997 IDLE")
     env.device.write_socket_data()
     assert env.sent("M23 part.gcode") == env.sent("M24") == 1
+
+
+@pytest.mark.parametrize("command", ["m260 a1", "m230 s1"])
+def test_similar_command_does_not_drop_a_waiting_print(env, command):
+    send_manual_command(env, "m23 part.gcode")
+    send_manual_command(env, "m24")
+    send_manual_command(env, command)
+    env.device.write_socket_data()  # asks for the state first
+    env.device.read_line("M997 IDLE")
+    env.device.write_socket_data()
+    assert env.sent("M23 part.gcode") == env.sent("M24") == 1
+    assert env.sent(command.upper()) == 1
+
+
+def test_similar_command_does_not_wait_for_an_idle_printer(env):
+    send_manual_command(env, "m230 s1")
+    env.device.write_socket_data()
+    assert env.sent("M230 S1") == 1
+
+
+def test_similar_command_is_not_dropped_with_a_waiting_print(env):
+    for command in ("m23 part.gcode", "m24", "m240", "m230 s1"):
+        send_manual_command(env, command)
+    assert env.device._drop_print_commands()
+    assert env.commands() == ["M240", "M230 S1"]

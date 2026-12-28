@@ -727,7 +727,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         dropped = False
         for _ in range(self._command_queue.qsize()):
             command = self._command_queue.get()
-            if command.startswith(("M23", "M24")):
+            if self._is_command(command, "M23", "M24"):
                 Logger.log("w", "Dropped waiting command: %s" % command.strip())
                 dropped = True
             else:
@@ -742,10 +742,10 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         select_found = False
         while not self._command_queue.empty():
             command = self._command_queue.get()
-            if command.startswith("M23"):
+            if self._is_command(command, "M23"):
                 select_found = True
                 start.append(command)
-            elif select_found and command.startswith("M24"):
+            elif select_found and self._is_command(command, "M24"):
                 select_found = False
                 start.append(command)
             else:
@@ -877,6 +877,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         """The command of every line, without its parameters. A file name can contain "M20"."""
         return re.findall(r"^\s*([A-Z]\d+)", text, re.MULTILINE)
 
+    @classmethod
+    def _is_command(cls, text: str, *names: str) -> bool:
+        """True if the text starts with one of the commands. M260 is not M26."""
+        found = cls._command_names(text)
+        return bool(found) and found[0] in names
+
     def _sendCommand(self, cmd):
         # A list holds one command per entry and is only compared with whole entries
         names = self._command_names(cmd) if isinstance(cmd, str) else cmd
@@ -886,9 +892,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._file_list_needed = True
             return
         if self.isSocketInConnectedState():
-            if isinstance(cmd, str) and cmd.startswith("M26"):
+            if isinstance(cmd, str) and self._is_command(cmd, "M26"):
                 self._take_print_start()  # stop must not be followed by a start
-            if isinstance(cmd, str) and cmd.startswith("M23"):
+            if isinstance(cmd, str) and self._is_command(cmd, "M23"):
                 # Only the last chosen file is started, and only after a new status answer
                 self._take_print_start()
                 self._print_check_started_at = None
