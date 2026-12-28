@@ -20,6 +20,10 @@ jobs:
     concurrency:
       group: release-please
       cancel-in-progress: false
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      html_url: ${{ steps.release.outputs.html_url }}
     steps:
       # With the default token, the checks of the pull request and the package build, which
       # starts from the new tag, would not run.
@@ -60,6 +64,59 @@ jobs:
         run: |
           gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" \
             --notes-file "${RUNNER_TEMP}/release-body.md"
+
+  # pull-request-on-closed.yml comments on merged pull requests that they will be in the next
+  # release. This changes the comment to the release that has them.
+  release-comments:
+    name: "Release comments"
+    needs: release-please
+    # "!cancelled()": the release can exist although the job above failed later.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Needs all commits and tags since the previous release.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Add the release to the comments
+        env:
+          # The same author as in pull-request-on-closed.yml.
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_URL: ${{ needs.release-please.outputs.html_url }}
+        run: |
+          start="The content of this pull request"
+          body="${start} is available in release [${TAG_NAME}](${RELEASE_URL})."
+          # A tag with "-" is a pre-release.
+          previous=$(git describe --tags --abbrev=0 --exclude "*-*" "${TAG_NAME}^")
+          # The number at the end of the title. The release pull request has its own comment.
+          numbers=$(git log --format=%s "${previous}..${TAG_NAME}" |
+            sed -nE '/^chore: release /d; s/.*\(#([0-9]+)\)$/\1/p')
+          failed=0
+          for number in ${numbers}; do
+            comments="repos/${GITHUB_REPOSITORY}/issues/${number}/comments"
+            if ! ids=$(gh api --paginate "${comments}" --jq ".[] | select(
+                .user.login == \"github-actions[bot]\" and (.body | startswith(\"${start}\"))) | .id"); then
+              failed=1
+              continue
+            fi
+            id=$(tail -n 1 <<< "${ids}")
+            if [ -n "${id}" ]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" \
+                -f body="${body}" > /dev/null || failed=1
+            else
+              gh api "${comments}" -f body="${body}" > /dev/null || failed=1
+            fi
+            echo "#${number}: ${TAG_NAME}"
+          done
+          exit "${failed}"
 
   prerelease:
     name: "Pre-release"
