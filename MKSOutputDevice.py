@@ -1338,6 +1338,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             totaltime = self._printing_time
         self.printer_get_print_job().updateTimeTotal(totaltime)
 
+    @staticmethod
+    def _is_file_name(line: str) -> bool:
+        # The answer with the name of the printed file has a path and a size: "1:/a.gcode;123"
+        return (line.lower().endswith(("gcode", "gco", ".g"))
+                and not any(character in line for character in ":/;"))
+
     def printer_file_list_parse(self, info):
         if 'Begin file list' in info:
             self._sdFileList = True
@@ -1376,7 +1382,12 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._update_timer.start()
 
     def read_line(self, line):
-        if "T" in line and "B" in line and "T0" in line:
+        # First, because a file name can look like another answer, for example "BOLT01.gcode"
+        # or "M27_nut.gcode". A file missing in the list could be overwritten without a question.
+        if self._sdFileList and self._is_file_name(line):
+            self.printer_file_list_parse(line)
+            return
+        if "B:" in line and "T0:" in line:
             self.printer_info_update(line)
             return
         if line.startswith("M997"):

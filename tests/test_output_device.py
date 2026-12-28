@@ -1311,3 +1311,40 @@ def test_movement_is_still_blocked_while_the_print_resumes(env, command):
     env.device.resumePrint()
     env.device.sendCommand(command)
     assert env.commands() == ["M24"]
+
+
+# -- file names that look like other answers of the printer -------------------
+
+TEMPERATURES = "T:25 /0 B:24 /60 T0:25 /200 T1:0 /0 @:0 B@:0"
+
+
+@pytest.mark.parametrize("name", [
+    "BRACKET_T0.gcode", "BOLT01.GCO", "M27_nut.gcode", "M992.gcode", "M994_a.g", "M997 IDLE.gcode"])
+def test_file_that_looks_like_an_answer_is_not_overwritten(env, name):
+    env.device._isPrinting = True
+    for line in ["Begin file list", name, "other.gcode", "End file list"]:
+        env.device.read_line(line)
+    assert env.device.sdFiles == [name, "other.gcode"]
+    assert env.device.isBusy()
+
+
+def test_user_is_asked_for_a_file_that_looks_like_temperatures(env, send):
+    for line in ["Begin file list", "BRACKET_T0.gcode", "End file list"]:
+        env.device.read_line(line)
+    env.dialog_replies = [""]
+    send("BRACKET_T0")
+    assert env.dialogs == ["BRACKET_T0.gcode"]
+    assert env.uploads == []
+
+
+def test_answers_between_the_file_names_are_still_used(env):
+    env.device._isPrinting = True
+    env.device._number_of_extruders = 1
+    for line in ["Begin file list", "a.gcode", TEMPERATURES, "M994 1:/part.gcode;1234",
+                 "M27 50", "M997 IDLE", "b.gcode", "End file list"]:
+        env.device.read_line(line)
+    assert env.device.sdFiles == ["a.gcode", "b.gcode"]
+    env.device.printers[0].updateBedTemperature.assert_called_once_with(24)
+    assert env.device._printing_filename == "part.gcode"
+    assert env.device._printing_progress == 50
+    assert not env.device.isBusy()
