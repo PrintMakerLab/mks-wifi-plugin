@@ -104,6 +104,7 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   branch: the bot overwrites it.
 - To release, merge that pull request. The bot then creates the tag and the release, and the tag
   builds the package. Tags have no `v`, for example `1.5.0`.
+  The comment of the bot on each merged pull request then links to the release.
 - The pull request titles decide the version: `feat` raises the minor version, `!` after the type
   (`feat!: ...`) the major version, everything else the patch version. Labels do not change the
   version, but every pull request still needs one. For `!`, set `pull request: breaking` by hand.

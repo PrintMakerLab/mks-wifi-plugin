@@ -29,7 +29,10 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: refs/pull/${{ github.event.pull_request.number }}/merge
   if_merged:
-    if: github.event.pull_request.merged == true
+    # Not for the release pull request: it is the release.
+    if: >-
+      github.event.pull_request.merged == true &&
+      !contains(github.event.pull_request.labels.*.name, 'autorelease: pending')
     runs-on: ubuntu-latest
     steps:
       - name: Comment the schedule release
@@ -37,6 +40,7 @@ jobs:
         uses: actions/github-script@v7.0.1
         with:
           script: |
+            // release.yml finds the comment by the start of this text.
             const commentText = "The content of this pull request will be made available as part of our next release."
 
             github.rest.issues.createComment({
