@@ -354,9 +354,10 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _drop_waiting_commands(self) -> None:
         """The next connection may come much later. An old M23 and M24 would start a print then."""
-        if self._drop_print_commands():
-            self._ischanging = False  # a waiting resume command is gone as well
+        if self._take_print_start():
             self._show_separate_message("print_connection_closed")
+        if self._drop_print_commands():
+            self._ischanging = False  # a waiting resume command, the print is still paused
         self._command_queue = Queue()
 
     def getProperties(self):

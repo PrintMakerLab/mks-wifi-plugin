@@ -1268,3 +1268,12 @@ def test_stop_cancels_a_waiting_print(env, start_print, confirmed):
     env.device._update()
     assert env.sent("M26") == 1
     assert env.sent("M23") == env.sent("M24") == 0
+
+
+def test_lost_resume_command_is_not_reported_as_a_print(env):
+    connect_and_poll(env, "2")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    lose_connection(env)
+    assert env.messages() == []
+    assert not env.device._ischanging
