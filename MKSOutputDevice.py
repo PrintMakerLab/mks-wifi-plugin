@@ -209,6 +209,9 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             "upload_disconnected": catalog.i18nc("@info:status", "Upload was cancelled, the connection to the printer was closed."),
             "print_not_started": catalog.i18nc("@info:status", "The file was sent, but the print could not be started: no connection to the printer."),
             "print_command_dropped": catalog.i18nc("@info:status", "The waiting print command was cancelled, because a new upload was started."),
+            "print_connection_closed": catalog.i18nc(
+                "@info:status",
+                "The print was not started, because the connection to the printer was closed."),
             "gcode_prepare": catalog.i18nc("@warning:status", "Please prepare G-code before exporting."),
             "connected": catalog.i18nc("@info:status", "TFT Connect succeed"),
             "error_1": catalog.i18nc("@info:status", "Error: Command can not send"),
@@ -311,7 +314,16 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._socket.close()
             # self._socket.abort()
         self._update_timer.stop()
+        self._drop_waiting_commands()
         self.setConnectionState(ConnectionState.Closed)
+
+    def _drop_waiting_commands(self) -> None:
+        """The next connection may come much later. An old M23 and M24 would start a print then."""
+        if self._drop_print_commands():
+            self._ischanging = False  # a waiting resume command is gone as well
+            # Not show_error_message(): it would hide the message about the last upload
+            Message(self._translations.get("print_connection_closed")).show()
+        self._command_queue = Queue()
 
     def getProperties(self):
         return self._properties
@@ -1008,8 +1020,6 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._close_connection()
             # A second close would disconnect readyRead again, which raises TypeError
             self._socket = None
-            # The user may connect again much later. An old M23 and M24 would start a print then.
-            self._command_queue = Queue()
 
     def write_socket_data(self):
         if self._socket is None:

@@ -733,3 +733,71 @@ def test_reconnect_does_not_stop_an_upload(env, send):
     env.device._update()
     env.device._update()
     assert env.device._update_timer.interval() == 10000
+
+
+# -- commands of a closed connection ------------------------------------------
+
+PRINT_LOST = "The print was not started, because the connection to the printer was closed."
+
+
+def lose_connection(env):
+    env.connected = False
+    set_socket_state(env, "UnconnectedState")
+    env.module.QTcpSocket.return_value = MagicMock()  # the next connection
+    env.device._update()
+
+
+@pytest.mark.parametrize("interval", ["2", "-1"])
+def test_waiting_commands_are_dropped_with_the_connection(env, interval):
+    connect_and_poll(env, interval)
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.sendCommand("G28")
+    lose_connection(env)
+    assert env.messages() == [PRINT_LOST]
+
+    if interval == "-1":
+        env.device.reconnect_printer()  # the user clicks Connect
+    env.connected = True
+    env.device._update()
+    assert env.sent("M997") == 1
+    assert env.sent("M23") == env.sent("M24") == env.sent("G28") == 0
+    assert env.messages() == [PRINT_LOST]
+
+
+@pytest.mark.parametrize("interval", ["2", "-1"])
+def test_no_message_when_no_print_was_waiting(env, interval):
+    connect_and_poll(env, interval)
+    env.device.sendCommand("G28")
+    lose_connection(env)
+    assert env.commands() == []
+    assert env.messages() == []
+
+
+def test_user_sees_the_lost_print_after_a_disconnect(env):
+    connect_and_poll(env, "2")
+    env.device.printSDFiles("", "", "a.gcode")
+    env.device.disconnect()
+    assert env.messages() == [PRINT_LOST]
+    assert env.device._error_message is None  # disconnect() hides this one
+
+
+def test_lost_print_does_not_hide_the_upload_result(env, send):
+    connect_and_poll(env, "2")
+    env.metadata[AUTO_PRINT] = "true"
+    send("a")
+    env.uploads[0].finish()
+    upload_result = env.device._error_message
+    lose_connection(env)
+    assert env.messages()[-1] == PRINT_LOST
+    upload_result.hide.assert_not_called()
+    assert env.device._error_message is upload_result
+
+
+def test_lost_resume_command_does_not_block_movements(env):
+    connect_and_poll(env, "2")
+    env.device.read_line("M997 PAUSE")
+    env.device.resumePrint()
+    lose_connection(env)
+    env.connected = True
+    env.device.sendCommand("G28")
+    assert env.commands() == ["G28"]
