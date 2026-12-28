@@ -152,7 +152,7 @@ class MKSOutputDevicePlugin(QObject, OutputDevicePlugin):
         Logger.log("d", "mks_remove_printer_from_list %s" % (address))
         active_machine = Application.getInstance().getGlobalContainerStack()
 
-        if active_machine.getMetaDataEntry(Constants.CURRENT_IP) == self._current_printer:
+        if active_machine.getMetaDataEntry(Constants.CURRENT_IP) == address:
             active_machine.setMetaDataEntry(Constants.CURRENT_IP, None)
             active_machine.removeMetaDataEntry(Constants.CURRENT_IP)
 
