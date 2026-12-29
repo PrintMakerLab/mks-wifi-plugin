@@ -50,8 +50,17 @@ LATE_UPLOAD_ERROR_PERIOD = 15
 # the default update interval, the state is newer than that.
 MAX_STATUS_AGE = 4
 
-# Milliseconds to wait for a new state. Without an answer the last known state is used.
+# Milliseconds to wait for a new state. Without an answer the last known state is used, unless it is
+# known to be wrong.
 STATUS_TIMEOUT = 5000
+
+# Milliseconds without any answer to a request until the connection counts as dead. After a restart
+# of the printer the old connection still looks open, and the last known state would stay visible.
+ANSWER_TIMEOUT = 15000
+
+# State answers in a row without temperatures until the state is not trusted any more. The WiFi
+# module still answers when the main board hangs, and can report "printing" without a print.
+MAX_STATES_WITHOUT_TEMPERATURE = 8
 
 # Seconds in which the printer has to report that it is idle, otherwise a waiting print is not
 # started. Nobody expects it to start much later.
@@ -192,7 +201,15 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         self._status_timer = QTimer()
         self._status_timer.setInterval(STATUS_TIMEOUT)
         self._status_timer.setSingleShot(True)
-        self._status_timer.timeout.connect(self._run_waiting_upload)
+        self._status_timer.timeout.connect(self._on_status_timeout)
+
+        self._status_lost = False  # the known state is wrong or unknown, wait for a new one
+        # None until the first temperature: some printers may never send any
+        self._states_without_temperature: Optional[int] = None
+        self._answer_timer = QTimer()
+        self._answer_timer.setInterval(ANSWER_TIMEOUT)
+        self._answer_timer.setSingleShot(True)
+        self._answer_timer.timeout.connect(self._on_answer_timeout)
 
         self._preheat_timer = QTimer()
         self._preheat_timer.setSingleShot(True)
@@ -236,6 +253,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             "file_send_success": catalog.i18nc("@info:status", "Print job was successfully sent to the printer."),
             "file_send_unconfirmed": catalog.i18nc("@info:status", "The printer did not confirm the upload. Please check the file list on the printer."),
             "upload_disconnected": catalog.i18nc("@info:status", "Upload was cancelled, the connection to the printer was closed."),
+            "printer_silent": catalog.i18nc("@info:status", "The printer does not answer. Check that it is on and connected, then try again."),
+            "board_silent": catalog.i18nc("@info:status", "The WiFi module of the printer answers, but its main board sends no temperatures. The shown state may be wrong. Look at the printer: if it is not printing, turn it off and on again."),
             "print_not_started": catalog.i18nc("@info:status", "The file was sent, but the print could not be started: no connection to the printer."),
             "print_command_dropped": catalog.i18nc("@info:status", "The waiting print command was cancelled, because a new upload was started."),
             "print_connection_closed": catalog.i18nc(
@@ -354,6 +373,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._socket.close()
             # self._socket.abort()
         self._update_timer.stop()
+        self._answer_timer.stop()
         self._drop_waiting_commands()
         if self._waiting_upload is not None:
             self._waiting_upload = None
@@ -698,18 +718,62 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         it is started later then. Somebody may have started a print at the printer."""
         if self._waiting_upload is not None:
             return True  # a second click
-        if (self._status_answered_at is None or not self.isSocketInConnectedState()
+        if not self.isSocketInConnectedState():
+            return False
+        if not self._status_lost and (
+                self._status_answered_at is None
                 or time.monotonic() - self._status_answered_at <= MAX_STATUS_AGE):
             return False
         self._waiting_upload = upload
         self._print_allowed = False  # the upload drops a waiting print
-        self._log_traffic("_send_data: M997")
-        self._socket.write(b"M997\r\n")
+        self._log_traffic("_send_data: M105 M997")
+        self._socket.write(b"M105\r\nM997\r\n")
+        self._expect_answer()
         self._status_timer.start()
         return True
 
+    def _on_status_timeout(self) -> None:
+        if self._status_lost and self._waiting_upload is not None:
+            Logger.log("w", "MKS upload not started, the state of the printer is unknown")
+            self._waiting_upload = None
+            self._show_separate_message(
+                "board_silent" if self._is_board_silent() else "printer_silent")
+            return
+        self._run_waiting_upload()
+
+    def _expect_answer(self) -> None:
+        # Further requests must not extend the wait, they are sent more often than it ends
+        if not self._answer_timer.isActive():
+            self._answer_timer.start()
+
+    def _on_answer_timeout(self) -> None:
+        if self._is_upload_running():
+            return  # the module may be too busy to answer
+        Logger.log("w", "MKS wifi: no answer from the printer, closing the connection")
+        self._set_status_lost()
+        self._close_connection()
+        if self._reconnect_enabled:
+            self.connect()
+        else:
+            self._show_separate_message("printer_silent")
+            # A second close would disconnect readyRead again, which raises TypeError
+            self._socket = None
+
+    def _is_board_silent(self) -> bool:
+        return (self._states_without_temperature is not None
+                and self._states_without_temperature >= MAX_STATES_WITHOUT_TEMPERATURE)
+
+    def _set_status_lost(self) -> None:
+        """Stops showing the last state. isBusy() keeps it, so that nothing is sent to a printer
+        that may still be printing."""
+        self._status_lost = True
+        if self._printers:
+            self.printer_get_print_job().updateState("offline")
+            self._printers[0].updateState("offline")
+
     def _on_status_answer(self) -> None:
         self._status_answered_at = time.monotonic()
+        self._status_lost = False
         if self._waiting_upload is not None:
             # Not directly: the upload may open a dialog, and the parser would have to wait
             self._application.callLater(self._run_waiting_upload)
@@ -724,6 +788,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
 
     def _prepare_upload(self):
         self._update_timer.stop()
+        self._answer_timer.stop()  # the module may not answer during the upload
         self._isSending = True
         self._preheat_timer.stop()
         # A print command may still wait for the timer. Without this, that file would be
@@ -1242,6 +1307,8 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             if _send_data:
                 self._log_traffic("_send_data: %s" % _send_data)
             self._socket.write(_send_data.encode(sys.getfilesystemencoding()))
+            if request_status:
+                self._expect_answer()
         self._socket.flush()
 
     def _setJobState(self, job_state):
@@ -1336,11 +1403,19 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self._isPause = True
             job_state = 'paused'
             printer.acceptsCommands = False
+        if self._isPrinting:
+            self._ischanging = False
+        if self._states_without_temperature is not None:
+            self._states_without_temperature += 1
+        if self._is_board_silent():
+            if self._states_without_temperature == MAX_STATES_WITHOUT_TEMPERATURE:  # only once
+                Logger.log("w", "MKS wifi: %s, but no temperatures from the main board" % info)
+                self._show_separate_message("board_silent")
+            self._set_status_lost()
+            return
         print_job = self.printer_get_print_job()
         print_job.updateState(job_state)
         printer.updateState(job_state)
-        if self._isPrinting:
-            self._ischanging = False
         if job_state != "offline":  # an unknown answer says nothing about the printer
             self._check_waiting_print()
             self._on_status_answer()
@@ -1424,6 +1499,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
             self.printer_file_list_parse(line)
             return
         if "B:" in line and "T0:" in line:
+            self._states_without_temperature = 0
             self.printer_info_update(line)
             return
         if line.startswith("M997"):
@@ -1447,6 +1523,7 @@ class MKSOutputDevice(NetworkedPrinterOutputDevice):
         if not self._socket:
             self.disconnect()
             return
+        self._answer_timer.stop()
         # An error can come before a line is read
         received = b""
         try:

@@ -26,6 +26,9 @@ class FakeTimer:
     def setSingleShot(self, single_shot):
         pass
 
+    def isActive(self):
+        return self.active
+
     def start(self):
         self.active = True
 
@@ -1665,7 +1668,7 @@ def test_status_request_before_an_upload_is_in_the_debug_log(old_status, enabled
     env.module.Logger.log.reset_mock()
     env.print_job("a")
     assert env.sent("M997") == 1
-    assert [line.strip() for line in traffic(env)] == (["_send_data: M997"] if enabled else [])
+    assert [line.strip() for line in traffic(env)] == (["_send_data: M105 M997"] if enabled else [])
 
 
 @pytest.mark.parametrize("answer", [b"B:50 /60 T0:oops /0 T1:0 /0 @:0", b"M997 \xff\xfe"])
@@ -1695,3 +1698,182 @@ def test_nothing_is_logged_when_nothing_else_is_sent(env):
     env.device.sendCommand("M24")  # written on its own, the rest stays empty
     env.device.write_socket_data()
     assert [line.strip() for line in traffic(env)] == ["_send_data: M24"]
+
+
+# -- a connection or a printer that stopped answering ---------------------------
+
+def answer_timeout(env):
+    """Runs the timer that waits for any answer, if it is active"""
+    timer = env.device._answer_timer
+    if timer.active:
+        timer.stop()  # single shot
+        timer.timeout.connect.call_args.args[0]()
+
+
+def shown_state(env):
+    return env.device._printers[0].updateState.call_args.args[0]
+
+
+def printer_sends(env, *lines):
+    """The printer sends these lines"""
+    env.device._number_of_extruders = 1
+    env.device._socket.canReadLine.side_effect = [True] * len(lines) + [False]
+    env.device._socket.readLine.return_value.data.side_effect = [
+        (line + "\r\n").encode() for line in lines]
+    env.device.on_read()
+
+
+TEMPERATURE_LINE = "T:20 /0 B:21 /0 T0:20 /0 T1:0 /0 @:0 B@:0"
+BOARD_SILENT = "The WiFi module of the printer answers"
+NO_ANSWER = "The printer does not answer"
+
+
+@pytest.fixture
+def polled(env):
+    """A connected printer that has answered the last status request"""
+    connect_and_poll(env, "2")
+    printer_sends(env, TEMPERATURE_LINE, "M997 IDLE")
+    return env
+
+
+@pytest.mark.parametrize("interval", ["2", "60"])
+def test_silent_connection_is_opened_again(env, interval):
+    connect_and_poll(env, interval)
+    printer_sends(env, TEMPERATURE_LINE, "M997 PRINTING")
+    env.device._update()
+    assert env.device._answer_timer.interval() == 15000
+    env.module.QTcpSocket.reset_mock()
+    answer_timeout(env)
+    env.module.QTcpSocket.assert_called_once_with()
+    assert env.device._update_timer.active
+    assert shown_state(env) == "offline"  # not "printing" any more
+
+
+def test_answer_keeps_the_connection(polled):
+    polled.device._update()
+    assert polled.device._answer_timer.active
+    printer_sends(polled, "ok")
+    assert not polled.device._answer_timer.active
+
+
+def test_later_requests_do_not_extend_the_wait(polled):
+    env = polled
+    env.device._update()
+    start = env.device._answer_timer.start = MagicMock()
+    env.device._update()
+    start.assert_not_called()
+
+
+def test_silence_during_an_upload_does_not_close_the_connection(polled, send):
+    env = polled
+    env.device._update()
+    send("a")
+    assert not env.device._answer_timer.active
+    env.uploads[0].finish()
+    env.device._update()  # sends M20
+    env.device._update()
+    assert env.device._answer_timer.active
+
+
+def test_silent_connection_stays_closed_without_reconnection(no_reconnect):
+    env = no_reconnect
+    env.connected = True
+    env.device._update()
+    env.module.QTcpSocket.reset_mock()
+    answer_timeout(env)
+    env.module.QTcpSocket.assert_not_called()
+    assert not env.device._update_timer.active
+    assert env.device._socket is None
+    assert any(NO_ANSWER in message for message in env.messages())
+
+
+def test_disconnect_stops_waiting_for_an_answer(polled):
+    polled.device._update()
+    polled.device.disconnect()
+    assert not polled.device._answer_timer.active
+
+
+@pytest.mark.parametrize("old_state", ["M997 IDLE", "M997 PRINTING"])
+def test_no_upload_with_the_status_of_a_dead_connection(polled, send, old_state):
+    env = polled
+    printer_sends(env, TEMPERATURE_LINE, old_state)
+    env.device._update()
+    answer_timeout(env)
+    env.device._socket.write.reset_mock()
+    send("a")
+    assert env.sent("M997") == 1
+    status_timeout(env)
+    assert env.uploads == []
+    assert NO_ANSWER in env.messages()[-1]
+
+
+def test_upload_works_after_the_printer_was_restarted(polled, send):
+    """The old connection said "printing", the restarted printer is idle"""
+    env = polled
+    env.app.callLater.side_effect = lambda func, *args: func(*args)
+    printer_sends(env, TEMPERATURE_LINE, "M997 PRINTING")
+    env.device._update()
+    answer_timeout(env)
+    send("a")
+    printer_sends(env, TEMPERATURE_LINE, "M997 IDLE")
+    assert env.names() == ["a.gcode"]
+
+
+@pytest.mark.parametrize("state", ["M997 PRINTING", "M997 IDLE"])
+def test_state_without_temperatures_is_not_trusted(polled, state):
+    env = polled
+    for _ in range(6):  # the fixture already sent one state after the temperatures
+        printer_sends(env, state)
+    assert shown_state(env) != "offline"
+    for _ in range(4):
+        printer_sends(env, state)
+    assert shown_state(env) == "offline"
+    # Only one message for the same problem
+    assert sum(BOARD_SILENT in message for message in env.messages()) == 1
+
+    printer_sends(env, TEMPERATURE_LINE, state)
+    assert shown_state(env) == state.split()[1].lower()
+
+
+def test_no_upload_when_the_main_board_is_silent(polled, send):
+    env = polled
+    for _ in range(8):
+        printer_sends(env, "M997 IDLE")
+    send("a")
+    printer_sends(env, "M997 IDLE")
+    status_timeout(env)
+    assert env.uploads == []
+    assert BOARD_SILENT in env.messages()[-1]
+
+
+def test_print_is_not_started_when_the_main_board_is_silent(polled):
+    env = polled
+    for _ in range(8):
+        printer_sends(env, "M997 IDLE")
+    env.device.printSDFiles("", "", "a.gcode")
+    for _ in range(3):
+        env.device._update()
+        printer_sends(env, "M997 IDLE")
+    assert env.sent("M24") == 0
+
+
+def test_printer_that_never_sends_temperatures_is_trusted(env):
+    connect_and_poll(env, "2")
+    for _ in range(20):
+        printer_sends(env, "M997 PRINTING")
+    assert shown_state(env) == "printing"
+    assert not any(BOARD_SILENT in message for message in env.messages())
+
+
+def test_status_check_before_an_upload_asks_for_temperatures(old_status, send):
+    send("a")
+    assert old_status.sent("M105") == old_status.sent("M997") == 1
+
+
+def test_status_is_checked_after_a_connection_without_any_state(env, send):
+    connect_and_poll(env, "2")
+    answer_timeout(env)
+    send("a")
+    status_timeout(env)
+    assert env.uploads == []
+    assert NO_ANSWER in env.messages()[-1]
