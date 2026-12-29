@@ -41,6 +41,13 @@ monitors them. It runs inside Cura, on Windows, macOS and Linux. There is no bui
   `M997` answer says idle, and is dropped after about 30 seconds without one. An upload asks for a
   new state first if the last answer is older than 4 seconds, also after a dialog. Collect
   everything that the upload needs before the wait, because Cura can slice again.
+- After a restart of the printer the old connection can still look open. Without any answer to a
+  status request for 15 seconds it is closed and opened again. Do not expect answers during an
+  upload.
+- The WiFi module also answers when the main board hangs, and can even report `PRINTING` without a
+  print. A state is not trusted after 8 state answers in a row without temperatures, if the printer
+  has sent temperatures before. While the state is lost, the monitor shows "offline" and an upload
+  needs a new state first.
 - `M20` lists files, `M23` selects a file, `M24` starts printing, `M32` does both, `M997` returns
   the state.
 - Do not upload with Qt or `HttpRequestManager`: with Qt 6.10 (Cura 5.14) it stops after 16 KB.
